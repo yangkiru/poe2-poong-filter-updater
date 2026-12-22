@@ -27,6 +27,7 @@ class ExistingFilter:
     files: list[str]
     text: str
     mtime: float
+    version: str
 
 
 def scan_existing_filters(folders: list[Path]) -> tuple[list[ExistingFilter], list[str]]:
@@ -101,8 +102,8 @@ def _read_existing(path: Path, warnings: list[str]) -> ExistingFilter | None:
     if file_match:
         pack = pack or file_match.group("pack").strip()
         strictness = strictness or file_match.group("label").strip()
+    _official, header_strictness, version = parse_header(text)
     if not strictness:
-        _official, header_strictness, _version = parse_header(text)
         strictness = header_strictness or strictness_from_name(path.stem)
     if not pack:
         pack = path.stem
@@ -125,4 +126,5 @@ def _read_existing(path: Path, warnings: list[str]) -> ExistingFilter | None:
         files=files,
         text=text,
         mtime=path.stat().st_mtime,
+        version=version,
     )

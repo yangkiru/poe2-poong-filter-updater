@@ -123,15 +123,14 @@ button:disabled { opacity: 0.55; cursor: wait; }
 
 .follow-links {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 8px;
 }
 
 .follow-links a {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
   background: var(--chip);
   color: var(--text);
   border: 1px solid var(--line);
@@ -141,9 +140,14 @@ button:disabled { opacity: 0.55; cursor: wait; }
 }
 
 .follow-links a strong,
-.follow-links a span { white-space: nowrap; }
-.follow-links a span { color: var(--muted); font-size: 12px; flex: none; }
+.follow-links a .status,
+.follow-links a .versions { white-space: normal; overflow-wrap: anywhere; }
+.follow-links a .status { color: var(--warn); font-size: 13px; }
+.follow-links a.have .status { color: var(--ok); }
+.follow-links a .versions { color: var(--muted); font-size: 12px; }
 .follow-links a.have { border-color: #3f6a45; }
+.follow-links a.needed { border-color: #6a5330; }
+#versionNotice { margin-bottom: 12px; }
 
 .stack { display: grid; gap: 8px; }
 .card, .empty, .warn {

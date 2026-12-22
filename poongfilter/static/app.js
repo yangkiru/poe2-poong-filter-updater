@@ -18,6 +18,7 @@ const PATHS = [
 const state = {
   settings: null,
   scan: null,
+  versions: null,
   browseKey: null,
   browsePath: "",
   seenUpdate: null,
@@ -45,6 +46,7 @@ const els = {
   doneTitle: document.getElementById("doneTitle"),
   doneBody: document.getElementById("doneBody"),
   followLinks: document.getElementById("followLinks"),
+  versionNotice: document.getElementById("versionNotice"),
 };
 
 function formatWhen(value) {
@@ -57,12 +59,76 @@ function formatWhen(value) {
   }).format(date);
 }
 
+function localPoongLabel(versions) {
+  if (!versions || !versions.length) return "없음";
+  return versions.join(", ");
+}
+
 function renderFollowLinks() {
+  const remote = state.versions && state.versions.filters;
+  const byName = new Map((remote || []).map((item) => [item.officialName, item]));
   const have = new Set(((state.scan && state.scan.filters) || []).map((item) => item.officialName));
   els.followLinks.innerHTML = NEVER_SINK.map(([name, label, url]) => {
+    const info = byName.get(name);
     const present = have.has(name);
-    return `<a class="${present ? "have" : ""}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(label)}</strong><span>${present ? "받아 둠" : "팔로우 페이지"}</span></a>`;
+    const needed = info && (info.neverSinkUpdateNeeded || info.poongUpdateNeeded);
+    const online = info ? (info.onlineVersion || (info.error ? "확인 실패" : "확인 중")) : "확인 중";
+    const localOnline = info ? (info.localOnlineVersion || "없음") : "확인 중";
+    const localPoong = info ? localPoongLabel(info.localPoongVersions) : "확인 중";
+    let status = present ? "받아 둠" : "팔로우 페이지";
+    if (info && info.error) status = "버전 확인 실패";
+    else if (info && info.neverSinkUpdateNeeded) status = "네버싱크 업데이트 필요";
+    else if (info && info.poongUpdateNeeded) status = "풍필터 업데이트 필요";
+    else if (info && info.onlineVersion) status = "최신";
+    return `<a class="${needed ? "needed" : present ? "have" : ""}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 네버싱크 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
   }).join("");
+}
+
+function renderVersionNotice() {
+  const versions = state.versions;
+  if (!versions) {
+    els.versionNotice.innerHTML = empty("필터 페이지에서 버전을 읽는 중입니다.");
+    return;
+  }
+  const lines = [];
+  if (versions.filters.some((item) => item.error)) {
+    lines.push(`<div class="warn">일부 필터 페이지의 버전을 읽지 못했습니다.</div>`);
+  }
+  if (versions.neverSinkUpdateNeeded) {
+    lines.push(`<div class="warn">네버싱크 필터 업데이트가 필요합니다. 게임 안 에서 네버싱크 필터를 다시 적용하세요.</div>`);
+  } else if (!versions.filters.some((item) => item.error)) {
+    lines.push(`<div class="card ok">받아 둔 네버싱크 필터는 페이지 버전과 같습니다.</div>`);
+  }
+  if (versions.poongUpdateNeeded) {
+    lines.push(`<div class="warn">풍필터 업데이트가 필요합니다. 네버싱크 필터를 게임에서 적용한 뒤 풍필터 업데이트를 누르세요.</div>`);
+  } else if (!versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded) {
+    lines.push(`<div class="card ok">풍필터도 페이지 버전과 같습니다.</div>`);
+  }
+  els.versionNotice.innerHTML = lines.join("");
+}
+
+async function refreshVersions() {
+  try {
+    state.versions = await api("/api/versions");
+  } catch (error) {
+    state.versions = {
+      filters: NEVER_SINK.map(([name, label, url]) => ({
+        officialName: name,
+        label,
+        url,
+        onlineVersion: "",
+        localOnlineVersion: "",
+        localPoongVersions: [],
+        error: error.message,
+        neverSinkUpdateNeeded: false,
+        poongUpdateNeeded: false,
+      })),
+      neverSinkUpdateNeeded: false,
+      poongUpdateNeeded: false,
+    };
+  }
+  renderVersionNotice();
+  renderFollowLinks();
 }
 
 function renderDates() {
@@ -112,6 +178,7 @@ function renderPaths() {
       <label for="${key}">${label}</label>
       <input id="${key}" value="${escapeHtml(state.settings[key] || "")}" />
       <button class="ghost" type="button" data-browse="${key}">찾아보기</button>
+      <button class="ghost" type="button" data-open="${key}">폴더 열기</button>
     </div>
   `).join("");
   els.autoLaunch.checked = !!state.settings.autoUpdateOnLaunch;
@@ -122,11 +189,12 @@ function renderPaths() {
 function renderScan() {
   const scan = state.scan;
   renderDates();
+  renderVersionNotice();
   renderFollowLinks();
   if (!scan.paths.onlineExists) {
     els.filters.innerHTML = empty("온라인 필터 폴더를 찾지 못했습니다. 경로를 확인하세요.");
   } else if (!scan.filters.length) {
-    els.filters.innerHTML = empty("온라인 필터가 없습니다. 게임에서 필터를 팔로우한 뒤 다시 검사하세요.");
+    els.filters.innerHTML = empty("온라인 필터가 없습니다. 팔로우한 뒤 게임에서 네버싱크 필터를 한 번 적용하고 다시 검사하세요.");
   } else {
     els.filters.innerHTML = scan.filters.map((item) => `
       <div class="card">
@@ -207,6 +275,7 @@ async function saveAndScan() {
   state.scan = data.scan;
   renderPaths();
   renderScan();
+  refreshVersions();
 }
 
 async function load() {
@@ -218,6 +287,7 @@ async function load() {
     state.scan = data.scan;
     renderPaths();
     renderScan();
+    refreshVersions();
     renderResult(data.lastUpdate);
     state.seenUpdate = data.lastUpdate ? JSON.stringify(data.lastUpdate) : "";
     if (data.lastError) {
@@ -252,8 +322,18 @@ async function refreshBrowser() {
 }
 
 els.paths.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-browse]");
-  if (button) openBrowser(button.dataset.browse);
+  const browse = event.target.closest("[data-browse]");
+  if (browse) openBrowser(browse.dataset.browse);
+  const open = event.target.closest("[data-open]");
+  if (!open) return;
+  const input = document.getElementById(open.dataset.open);
+  api("/api/open-folder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: input ? input.value.trim() : "" }),
+  }).catch((error) => {
+    els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
+  });
 });
 
 els.paths.addEventListener("change", () => {
@@ -282,6 +362,7 @@ els.rebaseBtn.addEventListener("click", async () => {
     state.scan = data.scan;
     renderPaths();
     renderScan();
+    refreshVersions();
   } catch (error) {
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
   }
@@ -299,6 +380,7 @@ els.updateBtn.addEventListener("click", async () => {
     });
     state.scan = data.scan;
     renderScan();
+    refreshVersions();
     renderResult(data.update);
     state.seenUpdate = JSON.stringify(data.update);
     const saved = (data.update.written || []).length + (data.update.unchanged || []).length;

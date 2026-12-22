@@ -4,7 +4,9 @@ from pathlib import Path
 
 from poongfilter.blocks import transfer_sounds
 from poongfilter.generate import scan, update
+from poongfilter.local import scan_existing_filters
 from poongfilter.online import parse_header, scan_online_filters
+from poongfilter.remote import compare_versions
 
 
 ONLINE = """#name: {name}
@@ -134,6 +136,17 @@ class GenerateTests(unittest.TestCase):
         again = update(self.online, [self.root], self.root, self.root)
         self.assertEqual(again.written, [])
         self.assertEqual(len(again.unchanged), 3)
+        existing, _warnings = scan_existing_filters([self.root])
+        versions = {item.file_name: item.version for item in existing}
+        self.assertEqual(versions["풍1 - 5-UBER-STRICT.filter"], "1.0.3")
+
+    def test_page_version_marks_local_filters_that_need_update(self) -> None:
+        same = compare_versions("1.0.3", "1.0.3", ["1.0.3"])
+        self.assertFalse(same["neverSinkUpdateNeeded"])
+        self.assertFalse(same["poongUpdateNeeded"])
+        stale = compare_versions("1.0.3", "1.0.2", ["1.0.2"])
+        self.assertTrue(stale["neverSinkUpdateNeeded"])
+        self.assertTrue(stale["poongUpdateNeeded"])
 
 
 if __name__ == "__main__":

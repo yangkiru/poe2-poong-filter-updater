@@ -6,6 +6,7 @@ import json
 import mimetypes
 import os
 import string
+import subprocess
 import threading
 import time
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .generate import scan, update
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
+from .remote import NEVERSINK_FILTERS, compare_versions, fetch_page_versions, page_url
 
 STATIC_DIR = static_dir()
 MAX_BODY = 64_000
@@ -101,6 +103,8 @@ def public_scan(settings: dict) -> dict:
                 "strictness": item.strictness,
                 "links": item.links,
                 "files": item.files,
+                "version": item.version,
+                "sourceName": item.source_name,
                 "updatedAt": _iso(item.mtime),
             }
             for item in result.existing
@@ -119,6 +123,62 @@ def public_scan(settings: dict) -> dict:
             "gameExists": Path(settings["gameDir"]).is_dir(),
         },
     }
+
+
+def neversink_status(settings: dict) -> dict:
+    scanned = scan(
+        Path(settings["onlineDir"]),
+        [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
+        Path(settings["soundDir"]),
+    )
+    pages = fetch_page_versions()
+    online_by_name = {item.official_name: item for item in scanned.filters}
+    online_by_strictness = {item.strictness: item for item in scanned.filters if item.strictness}
+    filters = []
+    never_sink_needed = False
+    poong_needed = False
+    for filter_id, official_name, label in NEVERSINK_FILTERS:
+        page = pages.get(filter_id) or {"version": "", "error": "페이지 버전을 읽지 못했습니다."}
+        online = online_by_name.get(official_name) or online_by_strictness.get(label)
+        local_online = online.version if online else ""
+        poong_versions = []
+        for item in scanned.existing:
+            if item.source_name == official_name or item.strictness == label:
+                if item.version and item.version not in poong_versions:
+                    poong_versions.append(item.version)
+        compared = compare_versions(page.get("version") or "", local_online, poong_versions)
+        if page.get("error"):
+            compared = {"neverSinkUpdateNeeded": False, "poongUpdateNeeded": False}
+        never_sink_needed = never_sink_needed or compared["neverSinkUpdateNeeded"]
+        poong_needed = poong_needed or compared["poongUpdateNeeded"]
+        filters.append(
+            {
+                "id": filter_id,
+                "officialName": official_name,
+                "label": label,
+                "url": page_url(filter_id),
+                "onlineVersion": page.get("version") or "",
+                "localOnlineVersion": local_online,
+                "localPoongVersions": poong_versions,
+                "error": page.get("error") or "",
+                **compared,
+            }
+        )
+    return {
+        "filters": filters,
+        "neverSinkUpdateNeeded": never_sink_needed,
+        "poongUpdateNeeded": poong_needed,
+    }
+
+
+def open_folder(raw: str) -> None:
+    path = Path(raw).expanduser()
+    if not path.is_dir():
+        raise ValueError("폴더를 찾지 못했습니다.")
+    if os.name == "nt":
+        os.startfile(path)  # noqa: S606 - 사용자가 지정한 로컬 폴더만 연다
+        return
+    subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def run_update(settings: dict) -> dict:
@@ -198,6 +258,16 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/favicon.ico":
             self._send_file(STATIC_DIR / "icon.ico", "image/x-icon")
             return
+        if parsed.path == "/api/versions":
+            with STATE.lock:
+                settings = dict(STATE.settings)
+            try:
+                payload = neversink_status(settings)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(500, {"error": f"버전을 확인하지 못했습니다: {exc}"})
+                return
+            self._send_json(200, payload)
+            return
         if parsed.path == "/api/state":
             with STATE.lock:
                 settings = dict(STATE.settings)
@@ -263,6 +333,22 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.settings = settings
                 STATE.watch_stamp = ""
             self._send_json(200, {"settings": settings, "scan": public_scan(settings)})
+            return
+
+        if parsed.path == "/api/open-folder":
+            raw = str((body or {}).get("path") or "").strip()
+            if not raw:
+                self._send_json(400, {"error": "열 폴더를 입력하세요."})
+                return
+            try:
+                open_folder(raw)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except OSError as exc:
+                self._send_json(500, {"error": f"폴더를 열지 못했습니다: {exc}"})
+                return
+            self._send_json(200, {"ok": True})
             return
 
         if parsed.path == "/api/update":
