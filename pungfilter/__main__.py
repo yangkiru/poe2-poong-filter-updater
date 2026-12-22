@@ -1,0 +1,68 @@
+"""풍필터 업데이터 실행 진입점."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+from .demo import write_demo
+from .generate import update
+from .paths import load_settings, save_settings
+from .server import serve
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="PoE2 온라인 필터에 풍 사운드를 연결합니다.")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=43147)
+    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--update", action="store_true", help="화면 없이 한 번 업데이트합니다.")
+    parser.add_argument("--online-dir")
+    parser.add_argument("--sound-dir")
+    parser.add_argument("--output-dir")
+    parser.add_argument("--demo", action="store_true", help="미리보기용 샘플 폴더를 만들고 그 경로를 사용합니다.")
+    args = parser.parse_args(argv)
+
+    if args.demo:
+        game = write_demo(Path.cwd() / "demo-data")
+        save_settings(
+            {
+                "gameDir": str(game),
+                "onlineDir": str(game / "OnlineFilters"),
+                "soundDir": str(game),
+                "outputDir": str(game),
+            }
+        )
+
+    if args.update:
+        settings = load_settings()
+        online = Path(args.online_dir or settings["onlineDir"])
+        sound = Path(args.sound_dir or settings["soundDir"])
+        output = Path(args.output_dir or settings["outputDir"])
+        result = update(online, sound, output, remove_stale=bool(settings.get("removeStale", True)))
+        print(f"작성 {len(result.written)} · 유지 {len(result.unchanged)} · 삭제 {len(result.removed)}")
+        for name in result.written:
+            print(f"  + {name}")
+        for warning in result.warnings:
+            print(f"  ! {warning}")
+        return 0 if result.written or result.unchanged else 1
+
+    httpd = serve(args.host, args.port)
+    url = f"http://{args.host}:{args.port}/"
+    print(f"풍필터 업데이터: {url}")
+    if not args.no_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("종료합니다.")
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

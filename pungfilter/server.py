@@ -1,0 +1,355 @@
+"""로컬 전용 풍필터 업데이터 서버."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import string
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from .generate import scan, update
+from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
+
+STATIC_DIR = static_dir()
+MAX_BODY = 64_000
+
+
+class AppState:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.settings = load_settings()
+        self.last_scan: dict | None = None
+        self.last_update: dict | None = None
+        self.last_error = ""
+        self.watch_stamp = ""
+        self.stop = threading.Event()
+
+
+STATE = AppState()
+
+
+def snapshot_watch(settings: dict) -> str:
+    online = Path(settings["onlineDir"])
+    sound = Path(settings["soundDir"])
+    parts: list[str] = []
+    for folder in (online, sound):
+        if not folder.is_dir():
+            parts.append(f"{folder}:missing")
+            continue
+        try:
+            entries = list(folder.iterdir())
+        except OSError:
+            parts.append(f"{folder}:error")
+            continue
+        for entry in entries:
+            try:
+                stat = entry.stat()
+            except OSError:
+                continue
+            parts.append(f"{entry.name}:{stat.st_mtime_ns}:{stat.st_size}")
+            if entry.is_dir() and entry.name.lower() not in {"onlinefilters", "screenshots", "minimap"}:
+                try:
+                    children = list(entry.iterdir())
+                except OSError:
+                    continue
+                for child in children:
+                    try:
+                        child_stat = child.stat()
+                    except OSError:
+                        continue
+                    parts.append(f"{child.name}:{child_stat.st_mtime_ns}:{child_stat.st_size}")
+    return "|".join(parts)
+
+
+def public_scan(settings: dict) -> dict:
+    result = scan(Path(settings["onlineDir"]), Path(settings["soundDir"]))
+    return {
+        "filters": [
+            {
+                "fileName": item.file_name,
+                "officialName": item.official_name,
+                "strictness": item.strictness,
+                "version": item.version,
+            }
+            for item in result.filters
+        ],
+        "packs": [
+            {
+                "name": pack.name,
+                "fallback": pack.fallback,
+                "byId": {str(key): value for key, value in sorted(pack.by_id.items())},
+                "files": pack.files,
+                "summary": pack.summary(),
+            }
+            for pack in result.packs
+        ],
+        "planned": result.planned,
+        "warnings": result.warnings,
+        "ignoredSounds": result.ignored_sounds,
+        "paths": {
+            "onlineExists": Path(settings["onlineDir"]).is_dir(),
+            "soundExists": Path(settings["soundDir"]).is_dir(),
+            "outputExists": Path(settings["outputDir"]).is_dir(),
+            "gameExists": Path(settings["gameDir"]).is_dir(),
+        },
+    }
+
+
+def run_update(settings: dict) -> dict:
+    result = update(
+        Path(settings["onlineDir"]),
+        Path(settings["soundDir"]),
+        Path(settings["outputDir"]),
+        remove_stale=bool(settings.get("removeStale", True)),
+        volume_fallback=int(settings.get("volumeFallback", 300)),
+    )
+    return {
+        "written": result.written,
+        "unchanged": result.unchanged,
+        "removed": result.removed,
+        "copied": result.copied,
+        "warnings": result.warnings,
+        "planned": result.planned,
+    }
+
+
+def watch_loop() -> None:
+    while not STATE.stop.wait(2.5):
+        with STATE.lock:
+            settings = dict(STATE.settings)
+            enabled = bool(settings.get("watchOnlineFilters"))
+            previous = STATE.watch_stamp
+        if not enabled:
+            continue
+        stamp = snapshot_watch(settings)
+        if not previous:
+            with STATE.lock:
+                STATE.watch_stamp = stamp
+            continue
+        if stamp == previous:
+            continue
+        try:
+            payload = run_update(settings)
+            error = ""
+        except Exception as exc:  # noqa: BLE001 - 감시 루프는 죽지 않아야 한다
+            payload = None
+            error = str(exc)
+        with STATE.lock:
+            STATE.watch_stamp = stamp
+            STATE.last_error = error
+            if payload is not None:
+                STATE.last_update = payload
+                STATE.last_scan = public_scan(settings)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "PungFilter/1.0"
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A003
+        return
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path in {"/", "/index.html"}:
+            self._send_file(STATIC_DIR / "index.html", "text/html; charset=utf-8")
+            return
+        if parsed.path.startswith("/static/"):
+            name = parsed.path[len("/static/") :]
+            if "/" in name or "\\" in name or name.startswith("."):
+                self._send_json(400, {"error": "잘못된 경로입니다."})
+                return
+            target = STATIC_DIR / name
+            if not target.is_file():
+                self._send_json(404, {"error": "파일을 찾을 수 없습니다."})
+                return
+            mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            if target.suffix == ".js":
+                mime = "text/javascript; charset=utf-8"
+            elif target.suffix == ".css":
+                mime = "text/css; charset=utf-8"
+            self._send_file(target, mime)
+            return
+        if parsed.path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+            return
+        if parsed.path == "/api/state":
+            with STATE.lock:
+                settings = dict(STATE.settings)
+                last_update = STATE.last_update
+                last_error = STATE.last_error
+            try:
+                scanned = public_scan(settings)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(500, {"error": f"검사에 실패했습니다: {exc}"})
+                return
+            self._send_json(
+                200,
+                {
+                    "settings": settings,
+                    "defaults": default_paths(),
+                    "scan": scanned,
+                    "lastUpdate": last_update,
+                    "lastError": last_error,
+                },
+            )
+            return
+        if parsed.path == "/api/browse":
+            query = parse_qs(parsed.query)
+            raw = (query.get("path") or [""])[0]
+            self._send_json(200, browse(raw))
+            return
+        self._send_json(404, {"error": "없는 주소입니다."})
+
+    def do_POST(self) -> None:  # noqa: N802
+        if not self._write_allowed():
+            self._send_json(403, {"error": "다른 사이트에서 온 요청은 받지 않습니다."})
+            return
+        parsed = urlparse(self.path)
+        try:
+            body = self._read_json()
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+
+        if parsed.path == "/api/settings":
+            settings = save_settings(body if isinstance(body, dict) else {})
+            with STATE.lock:
+                STATE.settings = settings
+                STATE.watch_stamp = ""
+            self._send_json(200, {"settings": settings, "scan": public_scan(settings)})
+            return
+
+        if parsed.path == "/api/rebase":
+            game = str((body or {}).get("gameDir") or "").strip()
+            if not game:
+                self._send_json(400, {"error": "게임 폴더를 입력하세요."})
+                return
+            folder = normalize_game_dir(Path(game))
+            settings = save_settings(
+                {
+                    "gameDir": str(folder),
+                    "onlineDir": str(folder / "OnlineFilters"),
+                    "soundDir": str(folder),
+                    "outputDir": str(folder),
+                }
+            )
+            with STATE.lock:
+                STATE.settings = settings
+                STATE.watch_stamp = ""
+            self._send_json(200, {"settings": settings, "scan": public_scan(settings)})
+            return
+
+        if parsed.path == "/api/update":
+            with STATE.lock:
+                settings = dict(STATE.settings)
+            try:
+                payload = run_update(settings)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(500, {"error": f"업데이트에 실패했습니다: {exc}"})
+                return
+            with STATE.lock:
+                STATE.last_update = payload
+                STATE.last_error = ""
+                STATE.watch_stamp = snapshot_watch(settings)
+                scanned = public_scan(settings)
+            self._send_json(200, {"update": payload, "scan": scanned, "settings": settings})
+            return
+
+        self._send_json(404, {"error": "없는 주소입니다."})
+
+    def _write_allowed(self) -> bool:
+        site = self.headers.get("Sec-Fetch-Site")
+        if site and site not in {"same-origin", "none"}:
+            return False
+        return True
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length") or "0")
+        if length < 0 or length > MAX_BODY:
+            raise ValueError("요청이 너무 큽니다.")
+        if length == 0:
+            return {}
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("JSON을 읽지 못했습니다.") from exc
+        if not isinstance(data, dict):
+            raise ValueError("요청 형식이 올바르지 않습니다.")
+        return data
+
+    def _send_json(self, status: int, payload: dict) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_file(self, path: Path, mime: str) -> None:
+        raw = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+def browse(raw: str) -> dict:
+    if not raw:
+        return {"path": "", "parent": "", "dirs": _roots(), "exists": True}
+    path = Path(raw).expanduser()
+    if path.is_file():
+        path = path.parent
+    exists = path.is_dir()
+    current = path if exists else path.parent
+    if not current.is_dir():
+        current = Path.home()
+    dirs = []
+    try:
+        for entry in sorted(current.iterdir(), key=lambda item: item.name.lower()):
+            if entry.is_dir() and not entry.name.startswith("."):
+                dirs.append(entry.name)
+    except OSError:
+        dirs = []
+    parent = str(current.parent) if current.parent != current else ""
+    return {
+        "path": str(current),
+        "parent": parent,
+        "dirs": dirs,
+        "exists": exists,
+        "requested": str(path),
+    }
+
+
+def _roots() -> list[str]:
+    if os.name == "nt":
+        roots = []
+        for letter in string.ascii_uppercase:
+            drive = Path(f"{letter}:\\")
+            if drive.exists():
+                roots.append(str(drive))
+        return roots or [str(Path.home())]
+    return [str(Path.home()), "/"]
+
+
+def serve(host: str, port: int) -> ThreadingHTTPServer:
+    STATE.settings = load_settings()
+    STATE.watch_stamp = snapshot_watch(STATE.settings)
+    if STATE.settings.get("autoUpdateOnLaunch"):
+        try:
+            STATE.last_update = run_update(STATE.settings)
+        except Exception as exc:  # noqa: BLE001
+            STATE.last_error = str(exc)
+    thread = threading.Thread(target=watch_loop, name="pungfilter-watch", daemon=True)
+    thread.start()
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    return httpd
