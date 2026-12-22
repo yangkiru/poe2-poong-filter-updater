@@ -26,6 +26,7 @@ class ExistingFilter:
     links: list[str]
     files: list[str]
     text: str
+    mtime: float
 
 
 def scan_existing_filters(folders: list[Path]) -> tuple[list[ExistingFilter], list[str]]:
@@ -123,4 +124,5 @@ def _read_existing(path: Path, warnings: list[str]) -> ExistingFilter | None:
         links=links,
         files=files,
         text=text,
+        mtime=path.stat().st_mtime,
     )

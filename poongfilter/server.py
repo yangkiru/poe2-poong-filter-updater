@@ -8,6 +8,7 @@ import os
 import string
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -66,6 +67,16 @@ def snapshot_watch(settings: dict) -> str:
     return "|".join(parts)
 
 
+def _iso(timestamp: float | None) -> str:
+    if not timestamp:
+        return ""
+    return datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
+
+
+def _latest(values: list[float]) -> str:
+    return _iso(max(values)) if values else ""
+
+
 def public_scan(settings: dict) -> dict:
     result = scan(
         Path(settings["onlineDir"]),
@@ -79,6 +90,7 @@ def public_scan(settings: dict) -> dict:
                 "officialName": item.official_name,
                 "strictness": item.strictness,
                 "version": item.version,
+                "updatedAt": _iso(item.mtime),
             }
             for item in result.filters
         ],
@@ -89,9 +101,14 @@ def public_scan(settings: dict) -> dict:
                 "strictness": item.strictness,
                 "links": item.links,
                 "files": item.files,
+                "updatedAt": _iso(item.mtime),
             }
             for item in result.existing
         ],
+        "dates": {
+            "onlineUpdatedAt": _latest([item.mtime for item in result.filters]),
+            "poongUpdatedAt": _latest([item.mtime for item in result.existing]),
+        },
         "planned": result.planned,
         "warnings": result.warnings,
         "skipped": result.skipped,

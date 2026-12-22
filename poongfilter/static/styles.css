@@ -23,10 +23,33 @@ body {
   font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
 }
 
-.top, main {
+.dates, .top, main {
   width: min(1120px, calc(100% - 32px));
   margin: 0 auto;
 }
+
+.dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-top: 22px;
+}
+
+.dates div {
+  border: 1px solid var(--line);
+  background: #1b1612;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.dates span {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.dates strong { font-size: 18px; }
 
 .top {
   display: flex;
@@ -135,7 +158,8 @@ dialog::backdrop { background: rgba(8, 6, 4, 0.72); }
 .browser-list button { text-align: left; }
 
 @media (max-width: 800px) {
-  .top, .grid, .path-row { display: grid; }
+  .dates, .top, .grid, .path-row { display: grid; }
+  .dates { grid-template-columns: 1fr; }
   .path-row label { width: auto; }
   h1 { font-size: 28px; }
 }

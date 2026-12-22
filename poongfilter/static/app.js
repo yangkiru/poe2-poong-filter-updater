@@ -10,6 +10,7 @@ const state = {
   scan: null,
   browseKey: null,
   browsePath: "",
+  seenUpdate: null,
 };
 
 const els = {
@@ -28,7 +29,44 @@ const els = {
   browserList: document.getElementById("browserList"),
   browserUp: document.getElementById("browserUp"),
   browserUse: document.getElementById("browserUse"),
+  onlineDate: document.getElementById("onlineDate"),
+  poongDate: document.getElementById("poongDate"),
+  doneDialog: document.getElementById("doneDialog"),
+  doneTitle: document.getElementById("doneTitle"),
+  doneBody: document.getElementById("doneBody"),
 };
+
+function formatWhen(value) {
+  if (!value) return "없음";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "없음";
+  return new Intl.DateTimeFormat("ko-KR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
+
+function renderDates() {
+  const dates = (state.scan && state.scan.dates) || {};
+  els.onlineDate.textContent = formatWhen(dates.onlineUpdatedAt);
+  els.poongDate.textContent = formatWhen(dates.poongUpdatedAt);
+}
+
+function showDone(title, body) {
+  els.doneTitle.textContent = title;
+  els.doneBody.textContent = body;
+  if (!els.doneDialog.open) els.doneDialog.showModal();
+}
+
+function alertIfComplete(update) {
+  if (!update) return;
+  const saved = (update.written || []).length + (update.unchanged || []).length;
+  if (!saved) return;
+  const key = JSON.stringify(update);
+  if (sessionStorage.getItem("poongDone") === key) return;
+  sessionStorage.setItem("poongDone", key);
+  showDone("업데이트가 완료되었습니다", `${saved}개 필터를 확인했습니다. 게임에서 아이템 필터를 새로고침하세요.`);
+}
 
 function empty(text) {
   return `<div class="empty">${escapeHtml(text)}</div>`;
@@ -64,6 +102,7 @@ function renderPaths() {
 
 function renderScan() {
   const scan = state.scan;
+  renderDates();
   if (!scan.paths.onlineExists) {
     els.filters.innerHTML = empty("온라인 필터 폴더를 찾지 못했습니다. 경로를 확인하세요.");
   } else if (!scan.filters.length) {
@@ -73,6 +112,7 @@ function renderScan() {
       <div class="card">
         <strong>${escapeHtml(item.officialName)}</strong>
         <div class="meta">${escapeHtml(item.strictness)} · ${escapeHtml(item.version || "버전 없음")}</div>
+        <div class="meta">업데이트 ${escapeHtml(formatWhen(item.updatedAt))}</div>
         <div class="meta">파일 ${escapeHtml(item.fileName)}</div>
       </div>
     `).join("");
@@ -85,6 +125,7 @@ function renderScan() {
       <div class="card">
         <strong>${escapeHtml(item.fileName)}</strong>
         <div class="meta">${escapeHtml(item.strictness)} · 사운드 링크 ${item.links.length}개</div>
+        <div class="meta">업데이트 ${escapeHtml(formatWhen(item.updatedAt))}</div>
         <div class="chips">${item.links.slice(0, 8).map((link) => `<span class="chip">${escapeHtml(link)}</span>`).join("")}</div>
       </div>
     `).join("");
@@ -157,10 +198,13 @@ async function load() {
     renderPaths();
     renderScan();
     renderResult(data.lastUpdate);
+    state.seenUpdate = data.lastUpdate ? JSON.stringify(data.lastUpdate) : "";
     if (data.lastError) {
       els.result.innerHTML = `<div class="warn">${escapeHtml(data.lastError)}</div>` + els.result.innerHTML;
     }
   } catch (error) {
+    els.onlineDate.textContent = "확인 실패";
+    els.poongDate.textContent = "확인 실패";
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
   }
 }
@@ -234,8 +278,16 @@ els.updateBtn.addEventListener("click", async () => {
     state.scan = data.scan;
     renderScan();
     renderResult(data.update);
+    state.seenUpdate = JSON.stringify(data.update);
+    const saved = (data.update.written || []).length + (data.update.unchanged || []).length;
+    if (saved) {
+      alertIfComplete(data.update);
+    } else {
+      showDone("업데이트가 완료되지 않았습니다", "저장된 필터가 없습니다. 폴더와 기존 풍필터를 확인하세요.");
+    }
   } catch (error) {
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
+    showDone("업데이트가 완료되지 않았습니다", error.message);
   } finally {
     els.updateBtn.disabled = false;
     els.updateBtn.textContent = "풍필터 업데이트";
@@ -269,7 +321,12 @@ setInterval(async () => {
     const data = await api("/api/state");
     state.scan = data.scan;
     renderScan();
-    if (data.lastUpdate) renderResult(data.lastUpdate);
+    if (data.lastUpdate) {
+      const key = JSON.stringify(data.lastUpdate);
+      renderResult(data.lastUpdate);
+      if (state.seenUpdate !== null && key !== state.seenUpdate) alertIfComplete(data.lastUpdate);
+      state.seenUpdate = key;
+    }
   } catch (_error) {
     /* 감시 중 일시 오류는 다음 주기에 다시 본다 */
   }

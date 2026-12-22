@@ -7,6 +7,16 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <section class="dates" id="dates">
+    <div>
+      <span>온라인 필터 업데이트</span>
+      <strong id="onlineDate">확인 중</strong>
+    </div>
+    <div>
+      <span>풍필터 업데이트</span>
+      <strong id="poongDate">확인 중</strong>
+    </div>
+  </section>
   <header class="top">
     <div>
       <p class="eyebrow">Path of Exile 2</p>
@@ -65,6 +75,16 @@
         <button type="submit" class="ghost">닫기</button>
       </div>
       <div id="browserList" class="browser-list"></div>
+    </form>
+  </dialog>
+
+  <dialog id="doneDialog">
+    <form method="dialog" class="browser-card">
+      <h2 id="doneTitle">업데이트가 완료되었습니다</h2>
+      <p id="doneBody" class="hint"></p>
+      <div class="browser-actions">
+        <button class="primary" type="submit">확인</button>
+      </div>
     </form>
   </dialog>
 
