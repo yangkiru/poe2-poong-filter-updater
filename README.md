@@ -50,7 +50,7 @@ python -m poongfilter --update
 
 ## Windows exe
 
-Windows에서 `build_exe.bat`을 실행하면 `dist\PoongFilterUpdater.exe`가 만들어집니다. exe를 실행하면 같은 화면이 열립니다.
+Windows에서 `build_exe.bat`을 실행하면 `dist\PoongFilterUpdater.exe`가 만들어집니다. 실행 파일 아이콘은 `poongfilter\static\icon.ico`를 사용합니다. exe를 실행하면 같은 화면이 열립니다.
 
 ## 테스트
 

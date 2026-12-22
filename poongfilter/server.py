@@ -196,8 +196,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(target, mime)
             return
         if parsed.path == "/favicon.ico":
-            self.send_response(204)
-            self.end_headers()
+            self._send_file(STATIC_DIR / "icon.ico", "image/x-icon")
             return
         if parsed.path == "/api/state":
             with STATE.lock:

@@ -7,3 +7,5 @@ build/
 demo-data/
 .poongfilter-manifest.json
 .pungfilter-manifest.json
+
+dist-icon/
