@@ -10,7 +10,8 @@ from poongfilter.remote import compare_versions
 
 
 ONLINE = """#name: {name}
-# VERSION: 1.0.3
+# version: 1.0.0c
+# filterVersion: 1.0.3
 # TYPE: {strictness}
 Show # $type->currency $tier->t1
 	Class Currency
@@ -26,7 +27,8 @@ Show # $type->newrule $tier->added
 """
 
 EXISTING = """#name: {name}
-# VERSION: 1.0.2
+# version: 1.0.0c
+# filterVersion: 1.0.2
 # TYPE: {strictness}
 Show # $type->currency $tier->t1
 	Class Currency
@@ -94,6 +96,14 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(strictness, "4-VERY-STRICT")
         self.assertEqual(version, "")
 
+    def test_reads_filter_version_and_ignores_game_version(self) -> None:
+        _official, _strictness, version = parse_header(
+            "# version: 1.0.0c\n# filterVersion: 1.0.2.2026.356.1\n# VERSION: 1.0.0c\nShow\n"
+        )
+        self.assertEqual(version, "1.0.2.2026.356.1")
+        _official, _strictness, ignored = parse_header("# version: 1.0.0c\nShow\n")
+        self.assertEqual(ignored, "")
+
     def test_only_matching_existing_filters_are_planned(self) -> None:
         result = scan(self.online, [self.root], self.root)
         outputs = [item["outputName"] for item in result.planned]
@@ -128,7 +138,8 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(len(result.written), 3)
         text = (self.root / "풍1 - 5-UBER-STRICT.filter").read_text(encoding="utf-8")
         self.assertIn("# source: NeverSink-5uberstr-PoE2", text)
-        self.assertIn("# VERSION: 1.0.3", text)
+        self.assertIn("# filterVersion: 1.0.3", text)
+        self.assertIn("# version: 1.0.0c", text)
         self.assertIn("Mirror of Kalandra", text)
         self.assertIn('CustomAlertSound "풍1-3.mp3" 280', text)
         self.assertIn("PlayAlertSound 2 300", text)
@@ -139,6 +150,7 @@ class GenerateTests(unittest.TestCase):
         existing, _warnings = scan_existing_filters([self.root])
         versions = {item.file_name: item.version for item in existing}
         self.assertEqual(versions["풍1 - 5-UBER-STRICT.filter"], "1.0.3")
+        self.assertNotEqual(versions["풍1 - 5-UBER-STRICT.filter"], "1.0.0c")
 
     def test_page_version_marks_local_filters_that_need_update(self) -> None:
         same = compare_versions("1.0.3", "1.0.3", ["1.0.3"])

@@ -10,7 +10,9 @@ from .textio import read_filter_text
 
 NAME_RE = re.compile(r"^#\s*name\s*:\s*(.+?)\s*$", re.IGNORECASE)
 TYPE_RE = re.compile(r"^#\s*TYPE\s*:\s*(.+?)\s*$", re.IGNORECASE)
-VERSION_RE = re.compile(r"^#\s*VERSION\s*:\s*(.+?)\s*$", re.IGNORECASE)
+VERSION_RE = re.compile(r"^#?\s*VERSION\s*:\s*(.+?)\s*$", re.IGNORECASE)
+FILTER_VERSION_RE = re.compile(r"^#?\s*filterVersion\s*:\s*(.+?)\s*$", re.IGNORECASE)
+GAME_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+[A-Za-z]$")
 OFFICIAL_RE = re.compile(r"\b([A-Za-z0-9][A-Za-z0-9._-]*-PoE2)\b")
 STRICTNESS_IN_TYPE = re.compile(r"\b(\d+\s*-\s*[A-Z0-9-]+)\b")
 
@@ -63,24 +65,34 @@ def parse_header(text: str) -> tuple[str, str, str]:
     official = ""
     strictness = ""
     version = ""
-    for line in text.splitlines()[:40]:
+    fallback_version = ""
+    for index, line in enumerate(text.splitlines()):
         stripped = line.strip().lstrip("\ufeff")
+        match = FILTER_VERSION_RE.match(stripped)
+        if match and not version:
+            version = match.group(1).strip()
+        if index >= 80:
+            continue
         if not official:
             match = NAME_RE.match(stripped)
             if match:
                 official = match.group(1).strip().strip('"')
-        if not version:
+        if not fallback_version:
             match = VERSION_RE.match(stripped)
             if match:
-                version = match.group(1).strip()
+                candidate = match.group(1).strip()
+                if candidate and not GAME_VERSION_RE.match(candidate):
+                    fallback_version = candidate
         if not strictness:
             match = TYPE_RE.match(stripped)
             if match:
                 strictness = _clean_strictness(match.group(1))
         if not official:
             match = OFFICIAL_RE.search(stripped)
-            if match and not stripped.lower().startswith("# version"):
+            if match and "version" not in stripped.lower():
                 official = match.group(1)
+    if not version:
+        version = fallback_version
     if not strictness and official:
         strictness = strictness_from_name(official)
     if not strictness:

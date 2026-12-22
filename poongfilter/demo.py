@@ -38,7 +38,8 @@ def _online_filter(official: str, strictness: str) -> str:
     return "\n".join(
         [
             f"#name: {official}",
-            "# VERSION: 1.0.3.demo",
+            "# version: 1.0.0c",
+            "# filterVersion: 1.0.3.demo",
             f"# TYPE: {strictness}",
             "Show # $type->currency $tier->t1",
             "\tClass Currency",
@@ -71,7 +72,8 @@ def _existing_filter(official: str, strictness: str, pack: str) -> str:
     return "\n".join(
         [
             f"#name: {official}",
-            "# VERSION: 1.0.2.old",
+            "# version: 1.0.0c",
+            "# filterVersion: 1.0.2.old",
             f"# TYPE: {strictness}",
             "Show # $type->currency $tier->t1",
             "\tClass Currency",

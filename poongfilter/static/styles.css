@@ -71,6 +71,19 @@ h1, h2 { margin: 0; font-weight: 700; }
 h1 { font-size: 34px; }
 h2 { font-size: 18px; }
 
+.top-actions {
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+}
+
+.credits {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: right;
+}
+
 .lead, .hint { color: var(--muted); line-height: 1.5; }
 .lead { margin: 8px 0 0; max-width: 46rem; }
 .hint { margin: 8px 0 14px; font-size: 14px; }
@@ -190,5 +203,7 @@ dialog::backdrop { background: rgba(8, 6, 4, 0.72); }
   .dates { grid-template-columns: 1fr; }
   .follow-links { grid-template-columns: 1fr; }
   .path-row label { width: auto; }
+  .top-actions { justify-items: stretch; }
+  .credits { text-align: left; }
   h1 { font-size: 28px; }
 }

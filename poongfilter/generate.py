@@ -163,7 +163,7 @@ def _header(item: ExistingFilter, online: OnlineFilter, stats: dict) -> str:
         f"# pack: {item.pack}",
         f"# source: {online.official_name}",
         f"# strictness: {online.strictness}",
-        f"# version: {online.version or '-'}",
+        f"# filterVersion: {online.version or '-'}",
         f"# sounds: {stats['applied']}",
         f"# generated: {stamp}",
         "",

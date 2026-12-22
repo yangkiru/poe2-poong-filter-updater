@@ -7,6 +7,8 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+from .online import parse_header
+
 NEVERSINK_FILTERS = (
     ("LnlDQocB", "NeverSink-0toosoft-PoE2", "0-SOFT"),
     ("2gQ1Mofj", "NeverSink-1regular-PoE2", "1-REGULAR"),
@@ -35,10 +37,15 @@ def fetch_page_version(filter_id: str) -> dict:
             payload = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         return {"version": "", "error": str(exc)}
-    version = str(payload.get("version") or "").strip()
     name = str(payload.get("filter_name") or "").strip()
+    _official, _strictness, version = parse_header(str(payload.get("filter") or ""))
     if not version:
-        return {"version": "", "filterName": name, "error": "페이지에서 버전을 찾지 못했습니다."}
+        candidate = str(payload.get("version") or "").strip()
+        game_version = str(payload.get("lastValidVersion") or "").strip()
+        if candidate and candidate != game_version:
+            version = candidate
+    if not version:
+        return {"version": "", "filterName": name, "error": "페이지에서 filterVersion을 찾지 못했습니다."}
     return {"version": version, "filterName": name, "error": ""}
 
 
