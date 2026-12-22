@@ -2,9 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pungfilter.blocks import transfer_sounds
-from pungfilter.generate import scan, update
-from pungfilter.online import parse_header, scan_online_filters
+from poongfilter.blocks import transfer_sounds
+from poongfilter.generate import scan, update
+from poongfilter.online import parse_header, scan_online_filters
 
 
 ONLINE = """#name: {name}

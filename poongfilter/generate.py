@@ -12,8 +12,8 @@ from .local import ExistingFilter, scan_existing_filters
 from .online import OnlineFilter, scan_online_filters
 from .textio import write_filter_text
 
-MANIFEST_NAME = ".pungfilter-manifest.json"
-OUTPUT_MARK = "pungfilter-generated"
+MANIFEST_NAME = ".poongfilter-manifest.json"
+OUTPUT_MARK = "poongfilter-generated"
 
 
 @dataclass
@@ -185,11 +185,13 @@ def _is_generated(path: Path) -> bool:
         head = path.read_text(encoding="utf-8", errors="ignore")[:240]
     except OSError:
         return False
-    return OUTPUT_MARK in head
+    return OUTPUT_MARK in head or "pungfilter-generated" in head
 
 
 def _read_manifest(output_dir: Path) -> list[str]:
     path = output_dir / MANIFEST_NAME
+    if not path.is_file():
+        path = output_dir / ".pungfilter-manifest.json"
     if not path.is_file():
         return []
     try:

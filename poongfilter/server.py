@@ -152,7 +152,7 @@ def watch_loop() -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "PungFilter/1.0"
+    server_version = "PoongFilter/1.0"
 
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         return
@@ -353,7 +353,7 @@ def serve(host: str, port: int) -> ThreadingHTTPServer:
             STATE.last_update = run_update(STATE.settings)
         except Exception as exc:  # noqa: BLE001
             STATE.last_error = str(exc)
-    thread = threading.Thread(target=watch_loop, name="pungfilter-watch", daemon=True)
+    thread = threading.Thread(target=watch_loop, name="poongfilter-watch", daemon=True)
     thread.start()
     httpd = ThreadingHTTPServer((host, port), Handler)
     return httpd

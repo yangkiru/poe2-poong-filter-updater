@@ -7,16 +7,19 @@ import os
 import sys
 from pathlib import Path
 
-APP_DIR_NAME = "PungFilterUpdater"
+APP_DIR_NAME = "PoongFilterUpdater"
+LEGACY_APP_DIR_NAME = "PungFilterUpdater"
 SETTINGS_NAME = "settings.json"
 
 
-def settings_path() -> Path:
+def _settings_root() -> Path:
     if os.name == "nt":
-        root = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-    else:
-        root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return root / APP_DIR_NAME / SETTINGS_NAME
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
+def settings_path() -> Path:
+    return _settings_root() / APP_DIR_NAME / SETTINGS_NAME
 
 
 def documents_candidates() -> list[Path]:
@@ -89,6 +92,10 @@ def normalize_game_dir(path: Path) -> Path:
 
 def load_settings() -> dict:
     path = settings_path()
+    if not path.is_file():
+        legacy = _settings_root() / LEGACY_APP_DIR_NAME / SETTINGS_NAME
+        if legacy.is_file():
+            path = legacy
     data: dict = {}
     if path.is_file():
         try:
@@ -133,7 +140,7 @@ def save_settings(data: dict) -> dict:
 def static_dir() -> Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         base = Path(sys._MEIPASS)
-        for candidate in (base / "static", base / "pungfilter" / "static"):
+        for candidate in (base / "static", base / "poongfilter" / "static"):
             if candidate.is_dir():
                 return candidate
     return Path(__file__).resolve().parent / "static"

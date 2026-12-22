@@ -5,4 +5,5 @@ dist/
 build/
 *.spec
 demo-data/
+.poongfilter-manifest.json
 .pungfilter-manifest.json

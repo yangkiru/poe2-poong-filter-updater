@@ -216,7 +216,7 @@ def _body_indent(lines: list[str]) -> str:
 
 def _strip_generated_header(text: str) -> str:
     lines = text.replace("\r\n", "\n").split("\n")
-    if not lines or "pungfilter-generated" not in lines[0]:
+    if not lines or not any(mark in lines[0] for mark in ("poongfilter-generated", "pungfilter-generated")):
         return text
     end = 0
     while end < len(lines) and lines[end].startswith("#"):

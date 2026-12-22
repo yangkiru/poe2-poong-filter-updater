@@ -26,7 +26,7 @@ Path of Exile 2에서 팔로우한 온라인 필터가 갱신되면, 기존 풍�
 Python 3.10 이상이 있으면 저장소 폴더에서:
 
 ```bash
-python -m pungfilter
+python -m poongfilter
 ```
 
 브라우저가 `http://127.0.0.1:43147/` 로 열립니다.
@@ -43,12 +43,12 @@ python -m pungfilter
 화면 없이 한 번만 적용하려면:
 
 ```bash
-python -m pungfilter --update
+python -m poongfilter --update
 ```
 
 ## Windows exe
 
-Windows에서 `build_exe.bat`을 실행하면 `dist\PungFilterUpdater.exe`가 만들어집니다. exe를 실행하면 같은 화면이 열립니다.
+Windows에서 `build_exe.bat`을 실행하면 `dist\PoongFilterUpdater.exe`가 만들어집니다. exe를 실행하면 같은 화면이 열립니다.
 
 ## 테스트
 
