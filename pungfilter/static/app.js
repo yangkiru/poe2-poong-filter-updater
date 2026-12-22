@@ -1,7 +1,7 @@
 const PATHS = [
   ["gameDir", "게임 폴더"],
   ["onlineDir", "온라인 필터"],
-  ["soundDir", "사운드"],
+  ["soundDir", "사운드 확인"],
   ["outputDir", "저장 위치"],
 ];
 
@@ -78,33 +78,28 @@ function renderScan() {
     `).join("");
   }
 
-  if (!scan.paths.soundExists) {
-    els.packs.innerHTML = empty("사운드 폴더를 찾지 못했습니다.");
-  } else if (!scan.packs.length) {
-    els.packs.innerHTML = empty("사운드 묶음이 없습니다. 풍1-1.mp3 또는 풍1.mp3처럼 넣어 주세요.");
+  if (!scan.existing.length) {
+    els.packs.innerHTML = empty("사운드 링크가 있는 기존 필터가 없습니다. 풍1 - 4-VERY-STRICT.filter 같은 파일을 저장 위치에 두세요.");
   } else {
-    els.packs.innerHTML = scan.packs.map((pack) => `
+    els.packs.innerHTML = scan.existing.map((item) => `
       <div class="card">
-        <strong>${escapeHtml(pack.name)}</strong>
-        <div class="meta">${escapeHtml(pack.summary)}</div>
-        <div class="chips">${pack.files.map((file) => `<span class="chip">${escapeHtml(file)}</span>`).join("")}</div>
+        <strong>${escapeHtml(item.fileName)}</strong>
+        <div class="meta">${escapeHtml(item.strictness)} · 사운드 링크 ${item.links.length}개</div>
+        <div class="chips">${item.links.slice(0, 8).map((link) => `<span class="chip">${escapeHtml(link)}</span>`).join("")}</div>
       </div>
     `).join("");
   }
 
-  const warnings = [...scan.warnings];
-  if (scan.ignoredSounds.length) {
-    warnings.push(`이름 규칙에 맞지 않아 건너뛴 사운드: ${scan.ignoredSounds.join(", ")}`);
-  }
+  const warnings = [...scan.warnings, ...(scan.skipped || [])];
   const warningHtml = warnings.map((item) => `<div class="warn">${escapeHtml(item)}</div>`).join("");
 
   if (!scan.planned.length) {
-    els.planned.innerHTML = warningHtml + empty("온라인 필터와 사운드 묶음이 모두 있어야 필터를 만듭니다.");
+    els.planned.innerHTML = warningHtml + empty("맞는 온라인 필터와 기존 풍필터가 모두 있어야 업데이트합니다.");
   } else {
     els.planned.innerHTML = warningHtml + scan.planned.map((item) => `
       <div class="card">
         <strong>${escapeHtml(item.outputName)}</strong>
-        <div class="meta">${escapeHtml(item.officialName)} → ${escapeHtml(item.pack)}</div>
+        <div class="meta">${escapeHtml(item.officialName)} 내용 + 기존 사운드 링크 ${item.links.length}개</div>
       </div>
     `).join("");
   }

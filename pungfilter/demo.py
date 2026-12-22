@@ -16,27 +16,74 @@ def write_demo(root: Path) -> Path:
     online = game / "OnlineFilters"
     online.mkdir(parents=True, exist_ok=True)
     for file_name, official, strictness in SAMPLES:
-        (online / file_name).write_text(
-            "\n".join(
-                [
-                    f"#name: {official}",
-                    "# VERSION: 1.0.2.demo",
-                    f"# TYPE: {strictness}",
-                    "Show",
-                    "\tClass Currency",
-                    "\tPlayAlertSound 3 300",
-                    "Show",
-                    "\tRarity Unique",
-                    "\tPlayAlertSound 1 100",
-                    "Show",
-                    "\tWaystoneTier >= 15",
-                    "\tPlayAlertSound 6 300",
-                    "",
-                ]
-            ),
+        (online / file_name).write_text(_online_filter(official, strictness), encoding="utf-8")
+        (game / f"풍1 - {strictness}.filter").write_text(
+            _existing_filter(official, strictness, "풍1"),
             encoding="utf-8",
         )
-    for index in range(1, 7):
-        (game / f"풍1-{index}.mp3").write_bytes(b"ID3demo")
-    (game / "풍2.mp3").write_bytes(b"ID3demo")
+        (game / f"풍2 - {strictness}.filter").write_text(
+            _existing_filter(official, strictness, "풍2"),
+            encoding="utf-8",
+        )
+    (game / "풍1 - 6-UBER-PLUS-STRICT.filter").write_text(
+        _existing_filter("NeverSink-6uberplus-PoE2", "6-UBER-PLUS-STRICT", "풍1"),
+        encoding="utf-8",
+    )
+    for name in ("풍1-1.mp3", "풍1-3.mp3", "풍1-6.mp3", "풍2.mp3"):
+        (game / name).write_bytes(b"ID3demo")
     return game
+
+
+def _online_filter(official: str, strictness: str) -> str:
+    return "\n".join(
+        [
+            f"#name: {official}",
+            "# VERSION: 1.0.3.demo",
+            f"# TYPE: {strictness}",
+            "Show # $type->currency $tier->t1",
+            "\tClass Currency",
+            "\tSetTextColor 255 255 255 255",
+            "\tPlayAlertSound 3 300",
+            "Show # $type->uniques $tier->t1",
+            "\tRarity Unique",
+            "\tSetFontSize 45",
+            "\tPlayAlertSound 1 100",
+            "Show # $type->waystones $tier->t15",
+            "\tWaystoneTier >= 15",
+            "\tPlayAlertSound 6 300",
+            "Show # $type->newrule $tier->added",
+            "\tBaseType \"Mirror of Kalandra\"",
+            "\tPlayAlertSound 2 300",
+            "",
+        ]
+    )
+
+
+def _existing_filter(official: str, strictness: str, pack: str) -> str:
+    if pack == "풍1":
+        currency = 'CustomAlertSound "풍1-3.mp3" 280'
+        unique = 'CustomAlertSound "풍1-1.mp3" 100'
+        waystone = 'CustomAlertSound "풍1-6.mp3" 250'
+    else:
+        currency = 'CustomAlertSound "풍2.mp3" 300'
+        unique = 'CustomAlertSound "풍2.mp3" 180'
+        waystone = 'CustomAlertSound "풍2.mp3" 220'
+    return "\n".join(
+        [
+            f"#name: {official}",
+            "# VERSION: 1.0.2.old",
+            f"# TYPE: {strictness}",
+            "Show # $type->currency $tier->t1",
+            "\tClass Currency",
+            "\tSetTextColor 1 1 1 255",
+            f"\t{currency}",
+            "Show # $type->uniques $tier->t1",
+            "\tRarity Unique",
+            "\tSetFontSize 32",
+            f"\t{unique}",
+            "Show # $type->waystones $tier->t15",
+            "\tWaystoneTier >= 15",
+            f"\t{waystone}",
+            "",
+        ]
+    )

@@ -2,27 +2,47 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pungfilter.generate import apply_sounds, output_name, scan, update
+from pungfilter.blocks import transfer_sounds
+from pungfilter.generate import scan, update
 from pungfilter.online import parse_header, scan_online_filters
-from pungfilter.sounds import scan_sound_packs
 
 
-FILTER_BODY = """#name: {name}
+ONLINE = """#name: {name}
+# VERSION: 1.0.3
+# TYPE: {strictness}
+Show # $type->currency $tier->t1
+	Class Currency
+	SetTextColor 255 255 255 255
+	PlayAlertSound 3 300
+Show # $type->uniques $tier->t1
+	Rarity Unique
+	SetFontSize 45
+	PlayAlertSound 1 100
+Show # $type->newrule $tier->added
+	BaseType "Mirror of Kalandra"
+	PlayAlertSound 2 300
+"""
+
+EXISTING = """#name: {name}
 # VERSION: 1.0.2
 # TYPE: {strictness}
-Show
-	PlayAlertSound 3 300
-Show
-	PlayAlertSound 1 100
-# PlayAlertSound 6 300
-Show
-	PlayAlertSound None
+Show # $type->currency $tier->t1
+	Class Currency
+	SetTextColor 1 1 1 255
+	CustomAlertSound "풍1-3.mp3" 280
+Show # $type->uniques $tier->t1
+	Rarity Unique
+	SetFontSize 32
+	CustomAlertSound "풍1-1.mp3" 100
+Show # $type->removed $tier->old
+	BaseType "Old Item"
+	CustomAlertSound "old.mp3" 90
 """
 
 
 def write_online(folder: Path, file_name: str, name: str, strictness: str) -> None:
     (folder / file_name).write_text(
-        FILTER_BODY.format(name=name, strictness=strictness),
+        ONLINE.format(name=name, strictness=strictness),
         encoding="utf-8",
     )
 
@@ -36,10 +56,18 @@ class GenerateTests(unittest.TestCase):
         write_online(self.online, "a8Kx2m", "NeverSink-5uberstr-PoE2", "5-UBER-STRICT")
         write_online(self.online, "Qp91zz", "NeverSink-4verystr-PoE2", "4-VERY-STRICT")
         write_online(self.online, "mm02aa", "NeverSink-3strict-PoE2", "3-STRICT")
-        for index in range(1, 7):
-            (self.root / f"풍1-{index}.mp3").write_bytes(b"ID3")
-        (self.root / "풍2.mp3").write_bytes(b"ID3")
-        (self.root / "readme-sound.mp3").write_bytes(b"ID3")
+        for strictness, name in (
+            ("3-STRICT", "NeverSink-3strict-PoE2"),
+            ("4-VERY-STRICT", "NeverSink-4verystr-PoE2"),
+            ("5-UBER-STRICT", "NeverSink-5uberstr-PoE2"),
+            ("6-UBER-PLUS-STRICT", "NeverSink-6uberplus-PoE2"),
+        ):
+            (self.root / f"풍1 - {strictness}.filter").write_text(
+                EXISTING.format(name=name, strictness=strictness),
+                encoding="utf-8",
+            )
+        (self.root / "풍1-3.mp3").write_bytes(b"ID3")
+        (self.root / "풍1-1.mp3").write_bytes(b"ID3")
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -64,8 +92,8 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(strictness, "4-VERY-STRICT")
         self.assertEqual(version, "")
 
-    def test_only_present_filters_are_planned(self) -> None:
-        result = scan(self.online, self.root)
+    def test_only_matching_existing_filters_are_planned(self) -> None:
+        result = scan(self.online, [self.root], self.root)
         outputs = [item["outputName"] for item in result.planned]
         self.assertEqual(
             outputs,
@@ -73,49 +101,39 @@ class GenerateTests(unittest.TestCase):
                 "풍1 - 3-STRICT.filter",
                 "풍1 - 4-VERY-STRICT.filter",
                 "풍1 - 5-UBER-STRICT.filter",
-                "풍2 - 3-STRICT.filter",
-                "풍2 - 4-VERY-STRICT.filter",
-                "풍2 - 5-UBER-STRICT.filter",
             ],
         )
-        self.assertNotIn("풍1 - 6-UBER-PLUS-STRICT.filter", outputs)
-        self.assertIn("readme-sound.mp3", result.ignored_sounds)
+        self.assertTrue(any("6-UBER-PLUS-STRICT" in item for item in result.skipped))
 
-    def test_numbered_sounds_replace_matching_alert_ids(self) -> None:
-        packs, _, _ = scan_sound_packs(self.root)
-        pack = next(item for item in packs if item.name == "풍1")
-        text = "Show\n\tPlayAlertSound 3 300\n\tPlayAlertSound 6 120\n# PlayAlertSound 1 300\n"
-        body, stats = apply_sounds(text, pack, 300)
-        self.assertIn('CustomAlertSound "풍1-3.mp3" 300', body)
-        self.assertIn('CustomAlertSound "풍1-6.mp3" 120', body)
-        self.assertIn("# PlayAlertSound 1 300", body)
-        self.assertEqual(stats["replaced"], 2)
+    def test_online_content_keeps_existing_sound_links(self) -> None:
+        body, stats = transfer_sounds(
+            ONLINE.format(name="NeverSink-5uberstr-PoE2", strictness="5-UBER-STRICT"),
+            EXISTING.format(name="NeverSink-5uberstr-PoE2", strictness="5-UBER-STRICT"),
+        )
+        self.assertIn("SetTextColor 255 255 255 255", body)
+        self.assertIn("SetFontSize 45", body)
+        self.assertNotIn("SetTextColor 1 1 1 255", body)
+        self.assertNotIn("Old Item", body)
+        self.assertIn('CustomAlertSound "풍1-3.mp3" 280', body)
+        self.assertIn('CustomAlertSound "풍1-1.mp3" 100', body)
+        self.assertIn("PlayAlertSound 2 300", body)
+        self.assertNotIn("PlayAlertSound 3 300", body)
+        self.assertEqual(stats["applied"], 2)
+        self.assertEqual(stats["unmatched"], 1)
 
-    def test_single_sound_pack_covers_every_alert(self) -> None:
-        packs, _, _ = scan_sound_packs(self.root)
-        pack = next(item for item in packs if item.name == "풍2")
-        body, stats = apply_sounds("\tPlayAlertSoundPositional 4 80\n", pack, 300)
-        self.assertIn('CustomAlertSound "풍2.mp3" 80', body)
-        self.assertEqual(stats["replaced"], 1)
-
-    def test_update_writes_local_filters_and_skips_missing_strictness(self) -> None:
-        result = update(self.online, self.root, self.root)
-        self.assertEqual(len(result.written), 6)
-        written = self.root / "풍1 - 5-UBER-STRICT.filter"
-        text = written.read_text(encoding="utf-8")
+    def test_update_rewrites_existing_filters_from_online(self) -> None:
+        result = update(self.online, [self.root], self.root, self.root)
+        self.assertEqual(len(result.written), 3)
+        text = (self.root / "풍1 - 5-UBER-STRICT.filter").read_text(encoding="utf-8")
         self.assertIn("# source: NeverSink-5uberstr-PoE2", text)
-        self.assertIn('CustomAlertSound "풍1-3.mp3" 300', text)
-        self.assertIn('CustomAlertSound "풍1-1.mp3" 100', text)
-        self.assertIn("# PlayAlertSound 6 300", text)
-        self.assertFalse((self.root / "풍1 - 6-UBER-PLUS-STRICT.filter").exists())
-        again = update(self.online, self.root, self.root)
+        self.assertIn("# VERSION: 1.0.3", text)
+        self.assertIn("Mirror of Kalandra", text)
+        self.assertIn('CustomAlertSound "풍1-3.mp3" 280', text)
+        self.assertIn("PlayAlertSound 2 300", text)
+        self.assertNotIn("Old Item", text)
+        again = update(self.online, [self.root], self.root, self.root)
         self.assertEqual(again.written, [])
-        self.assertEqual(len(again.unchanged), 6)
-
-    def test_output_name_uses_pack_and_strictness(self) -> None:
-        filters, _ = scan_online_filters(self.online)
-        target = next(item for item in filters if item.official_name.endswith("5uberstr-PoE2"))
-        self.assertEqual(output_name("풍1", target), "풍1 - 5-UBER-STRICT.filter")
+        self.assertEqual(len(again.unchanged), 3)
 
 
 if __name__ == "__main__":

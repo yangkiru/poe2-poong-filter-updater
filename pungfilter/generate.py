@@ -1,23 +1,17 @@
-"""온라인 필터에 사운드 파일을 연결해 로컬 풍필터를 만든다."""
+"""온라인 필터 내용에 기존 풍필터의 사운드 링크만 다시 붙인다."""
 
 from __future__ import annotations
 
 import json
-import re
-import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .online import OnlineFilter, safe_filename, scan_online_filters
-from .sounds import SoundPack, scan_sound_packs
+from .blocks import transfer_sounds
+from .local import ExistingFilter, scan_existing_filters
+from .online import OnlineFilter, scan_online_filters
 from .textio import write_filter_text
 
-SOUND_LINE = re.compile(
-    r"^(?P<indent>\s*)(?P<cmd>PlayAlertSoundPositional|PlayAlertSound)\s+"
-    r"(?P<id>None|\d+)(?:\s+(?P<volume>\d+))?\s*(?P<comment>#.*)?$",
-    re.IGNORECASE,
-)
 MANIFEST_NAME = ".pungfilter-manifest.json"
 OUTPUT_MARK = "pungfilter-generated"
 
@@ -25,9 +19,9 @@ OUTPUT_MARK = "pungfilter-generated"
 @dataclass
 class ScanResult:
     filters: list[OnlineFilter]
-    packs: list[SoundPack]
+    existing: list[ExistingFilter]
     warnings: list[str]
-    ignored_sounds: list[str]
+    skipped: list[str]
     planned: list[dict] = field(default_factory=list)
 
 
@@ -41,161 +35,136 @@ class UpdateResult:
     planned: list[dict]
 
 
-def scan(online_dir: Path, sound_dir: Path) -> ScanResult:
+def scan(online_dir: Path, existing_dirs: list[Path], sound_dir: Path | None = None) -> ScanResult:
     filters, filter_warnings = scan_online_filters(online_dir)
-    packs, pack_warnings, ignored = scan_sound_packs(sound_dir)
-    planned = []
-    for pack in packs:
-        for item in filters:
-            planned.append(
-                {
-                    "pack": pack.name,
-                    "officialName": item.official_name,
-                    "strictness": item.strictness,
-                    "version": item.version,
-                    "sourceFile": item.file_name,
-                    "outputName": output_name(pack.name, item),
-                }
-            )
-    return ScanResult(
-        filters=filters,
-        packs=packs,
-        warnings=filter_warnings + pack_warnings,
-        ignored_sounds=ignored,
-        planned=planned,
-    )
+    existing, existing_warnings = scan_existing_filters(existing_dirs)
+    planned: list[dict] = []
+    skipped: list[str] = []
+    warnings = filter_warnings + existing_warnings
 
-
-def output_name(pack_name: str, item: OnlineFilter) -> str:
-    label = item.strictness or item.official_name
-    return f"{safe_filename(pack_name)} - {safe_filename(label)}.filter"
-
-
-def apply_sounds(text: str, pack: SoundPack, volume_fallback: int) -> tuple[str, dict]:
-    replaced = 0
-    kept = 0
-    missing_ids: set[int] = set()
-    used: set[str] = set()
-    out_lines: list[str] = []
-    for line in text.splitlines():
-        match = SOUND_LINE.match(line)
-        if not match or match.group("id").lower() == "none":
-            out_lines.append(line)
+    for item in existing:
+        matched = match_online(item, filters)
+        if matched is None:
+            skipped.append(f"{item.file_name}: 같은 엄격도의 온라인 필터가 없어 건너뜁니다.")
             continue
-        sound_id = int(match.group("id"))
-        filename = pack.sound_for(sound_id)
-        if not filename:
-            kept += 1
-            missing_ids.add(sound_id)
-            out_lines.append(line)
-            continue
-        volume = match.group("volume") or str(volume_fallback)
-        comment = f" {match.group('comment')}" if match.group("comment") else ""
-        quoted = filename.replace('"', "")
-        out_lines.append(
-            f'{match.group("indent")}CustomAlertSound "{quoted}" {volume}{comment}'
+        planned.append(
+            {
+                "pack": item.pack,
+                "officialName": matched.official_name,
+                "strictness": matched.strictness,
+                "version": matched.version,
+                "sourceFile": matched.file_name,
+                "existingFile": item.file_name,
+                "outputName": item.file_name,
+                "links": item.links,
+            }
         )
-        replaced += 1
-        used.add(filename)
-    body = "\n".join(out_lines)
-    if text.endswith("\n") or text.endswith("\r\n"):
-        body += "\n"
-    return body, {
-        "replaced": replaced,
-        "kept": kept,
-        "missingIds": sorted(missing_ids),
-        "used": sorted(used),
-    }
+    if sound_dir is not None:
+        warnings.extend(_missing_sounds(existing, sound_dir, existing_dirs))
+    return ScanResult(filters, existing, warnings, skipped, planned)
+
+
+def match_online(item: ExistingFilter, filters: list[OnlineFilter]) -> OnlineFilter | None:
+    if item.source_name:
+        for candidate in filters:
+            if candidate.official_name.lower() == item.source_name.lower():
+                return candidate
+    wanted = item.strictness.lower()
+    matches = [candidate for candidate in filters if candidate.strictness.lower() == wanted]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        return matches[0]
+    return None
 
 
 def update(
     online_dir: Path,
-    sound_dir: Path,
+    existing_dirs: list[Path],
     output_dir: Path,
+    sound_dir: Path | None = None,
     *,
     remove_stale: bool = True,
-    volume_fallback: int = 300,
 ) -> UpdateResult:
-    scanned = scan(online_dir, sound_dir)
-    warnings = list(scanned.warnings)
+    scanned = scan(online_dir, existing_dirs, sound_dir)
+    warnings = list(scanned.warnings) + list(scanned.skipped)
     if not scanned.filters:
         warnings.append("적용할 온라인 필터가 없습니다. 게임을 한 번 실행해 필터를 받은 뒤 다시 시도하세요.")
-    if not scanned.packs:
-        warnings.append("연결할 사운드 묶음이 없습니다.")
-    if not scanned.filters or not scanned.packs:
-        return UpdateResult([], [], [], [], warnings, scanned.planned)
+    if not scanned.existing:
+        warnings.append("사운드 링크가 있는 기존 필터가 없습니다.")
+    if not scanned.planned:
+        return UpdateResult([], [], [], [], _unique(warnings), scanned.planned)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     previous = _read_manifest(output_dir)
     written: list[str] = []
     unchanged: list[str] = []
-    copied: list[str] = []
     produced: list[str] = []
-    used_sounds: set[str] = set()
+    by_name = {item.file_name: item for item in scanned.existing}
 
-    for pack in scanned.packs:
-        for item in scanned.filters:
-            name = output_name(pack.name, item)
-            produced.append(name)
-            body, stats = apply_sounds(item.text, pack, volume_fallback)
-            used_sounds.update(stats["used"])
-            if stats["missingIds"]:
-                ids = ", ".join(str(value) for value in stats["missingIds"])
-                warnings.append(
-                    f"{name}: 사운드 번호 {ids}에 맞는 파일이 없어 원래 알림음을 유지했습니다."
-                )
-            if stats["replaced"] == 0:
-                warnings.append(f"{name}: 바꾼 알림음이 없습니다.")
-            header = _header(pack, item, stats)
-            content = header + body
-            target = output_dir / name
-            if target.is_file():
-                try:
-                    existing = target.read_text(encoding="utf-8")
-                except OSError:
-                    existing = ""
-                if _without_stamp(existing) == _without_stamp(content):
-                    unchanged.append(name)
-                    continue
-            write_filter_text(target, content, "\r\n")
-            written.append(name)
-
-    for relative in sorted(used_sounds):
-        source = sound_dir / relative
-        dest = output_dir / relative
-        if not source.is_file():
-            warnings.append(f"사운드 파일이 없습니다: {relative}")
+    for plan in scanned.planned:
+        item = by_name[plan["existingFile"]]
+        online = match_online(item, scanned.filters)
+        if online is None:
             continue
-        if source.resolve() == dest.resolve():
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if dest.is_file() and dest.stat().st_size == source.stat().st_size and dest.stat().st_mtime >= source.stat().st_mtime:
-            continue
-        shutil.copy2(source, dest)
-        copied.append(relative)
+        name = item.file_name
+        produced.append(name)
+        body, stats = transfer_sounds(online.text, item.text)
+        if stats["unmatched"]:
+            warnings.append(
+                f"{name}: 기존 사운드 블록 {stats['unmatched']}개는 새 온라인 필터에서 같은 규칙을 찾지 못했습니다."
+            )
+        if stats["applied"] == 0:
+            warnings.append(f"{name}: 옮긴 사운드 링크가 없습니다.")
+        content = _header(item, online, stats) + body
+        target = output_dir / name
+        if target.is_file():
+            try:
+                current = target.read_text(encoding="utf-8")
+            except OSError:
+                current = ""
+            if _without_stamp(current) == _without_stamp(content):
+                unchanged.append(name)
+                continue
+        write_filter_text(target, content, "\r\n")
+        written.append(name)
 
     removed: list[str] = []
     if remove_stale:
-        stale = [name for name in previous if name not in produced]
-        for name in stale:
+        for name in previous:
+            if name in produced:
+                continue
             target = output_dir / name
             if target.is_file() and _is_generated(target):
                 target.unlink()
                 removed.append(name)
 
     _write_manifest(output_dir, produced)
-    return UpdateResult(written, unchanged, removed, copied, _unique(warnings), scanned.planned)
+    return UpdateResult(written, unchanged, removed, [], _unique(warnings), scanned.planned)
 
 
-def _header(pack: SoundPack, item: OnlineFilter, stats: dict) -> str:
+def _missing_sounds(existing: list[ExistingFilter], sound_dir: Path, extra_dirs: list[Path]) -> list[str]:
+    warnings: list[str] = []
+    roots = [sound_dir, *extra_dirs]
+    for item in existing:
+        missing = []
+        for name in item.files:
+            if not any((root / name).is_file() for root in roots if root):
+                missing.append(name)
+        if missing:
+            warnings.append(f"{item.file_name}: 사운드 파일이 없습니다: {', '.join(missing)}")
+    return warnings
+
+
+def _header(item: ExistingFilter, online: OnlineFilter, stats: dict) -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
         f"# {OUTPUT_MARK}",
-        f"# pack: {pack.name}",
-        f"# source: {item.official_name}",
-        f"# strictness: {item.strictness}",
-        f"# version: {item.version or '-'}",
-        f"# sounds: {stats['replaced']}",
+        f"# pack: {item.pack}",
+        f"# source: {online.official_name}",
+        f"# strictness: {online.strictness}",
+        f"# version: {online.version or '-'}",
+        f"# sounds: {stats['applied']}",
         f"# generated: {stamp}",
         "",
     ]
@@ -213,7 +182,7 @@ def _without_stamp(text: str) -> str:
 
 def _is_generated(path: Path) -> bool:
     try:
-        head = path.read_text(encoding="utf-8", errors="ignore")[:200]
+        head = path.read_text(encoding="utf-8", errors="ignore")[:240]
     except OSError:
         return False
     return OUTPUT_MARK in head

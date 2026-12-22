@@ -42,7 +42,13 @@ def main(argv: list[str] | None = None) -> int:
         online = Path(args.online_dir or settings["onlineDir"])
         sound = Path(args.sound_dir or settings["soundDir"])
         output = Path(args.output_dir or settings["outputDir"])
-        result = update(online, sound, output, remove_stale=bool(settings.get("removeStale", True)))
+        result = update(
+            online,
+            [output, Path(settings["gameDir"]), sound],
+            output,
+            sound,
+            remove_stale=bool(settings.get("removeStale", True)),
+        )
         print(f"작성 {len(result.written)} · 유지 {len(result.unchanged)} · 삭제 {len(result.removed)}")
         for name in result.written:
             print(f"  + {name}")

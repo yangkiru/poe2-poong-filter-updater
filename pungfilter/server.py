@@ -67,7 +67,11 @@ def snapshot_watch(settings: dict) -> str:
 
 
 def public_scan(settings: dict) -> dict:
-    result = scan(Path(settings["onlineDir"]), Path(settings["soundDir"]))
+    result = scan(
+        Path(settings["onlineDir"]),
+        [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
+        Path(settings["soundDir"]),
+    )
     return {
         "filters": [
             {
@@ -78,19 +82,19 @@ def public_scan(settings: dict) -> dict:
             }
             for item in result.filters
         ],
-        "packs": [
+        "existing": [
             {
-                "name": pack.name,
-                "fallback": pack.fallback,
-                "byId": {str(key): value for key, value in sorted(pack.by_id.items())},
-                "files": pack.files,
-                "summary": pack.summary(),
+                "fileName": item.file_name,
+                "pack": item.pack,
+                "strictness": item.strictness,
+                "links": item.links,
+                "files": item.files,
             }
-            for pack in result.packs
+            for item in result.existing
         ],
         "planned": result.planned,
         "warnings": result.warnings,
-        "ignoredSounds": result.ignored_sounds,
+        "skipped": result.skipped,
         "paths": {
             "onlineExists": Path(settings["onlineDir"]).is_dir(),
             "soundExists": Path(settings["soundDir"]).is_dir(),
@@ -103,10 +107,10 @@ def public_scan(settings: dict) -> dict:
 def run_update(settings: dict) -> dict:
     result = update(
         Path(settings["onlineDir"]),
-        Path(settings["soundDir"]),
+        [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
         Path(settings["outputDir"]),
+        Path(settings["soundDir"]),
         remove_stale=bool(settings.get("removeStale", True)),
-        volume_fallback=int(settings.get("volumeFallback", 300)),
     )
     return {
         "written": result.written,
