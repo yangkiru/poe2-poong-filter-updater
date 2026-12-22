@@ -1,3 +1,13 @@
+const NEVER_SINK = [
+  ["NeverSink-0toosoft-PoE2", "0-SOFT", "https://poe2.kakaogames.com/item-filter/LnlDQocB"],
+  ["NeverSink-1regular-PoE2", "1-REGULAR", "https://poe2.kakaogames.com/item-filter/2gQ1Mofj"],
+  ["NeverSink-2semistr-PoE2", "2-SEMI-STRICT", "https://poe2.kakaogames.com/item-filter/ER174xSj"],
+  ["NeverSink-3strict-PoE2", "3-STRICT", "https://poe2.kakaogames.com/item-filter/XjNoVxsq"],
+  ["NeverSink-4verystr-PoE2", "4-VERY-STRICT", "https://poe2.kakaogames.com/item-filter/nN3jOauR"],
+  ["NeverSink-5uberstr-PoE2", "5-UBER-STRICT", "https://poe2.kakaogames.com/item-filter/A2Oe47SM"],
+  ["NeverSink-6uberplu-poe2", "6-UBER-PLUS-STRICT", "https://poe2.kakaogames.com/item-filter/4pQrzmUJ"],
+];
+
 const PATHS = [
   ["gameDir", "게임 폴더"],
   ["onlineDir", "온라인 필터"],
@@ -34,6 +44,7 @@ const els = {
   doneDialog: document.getElementById("doneDialog"),
   doneTitle: document.getElementById("doneTitle"),
   doneBody: document.getElementById("doneBody"),
+  followLinks: document.getElementById("followLinks"),
 };
 
 function formatWhen(value) {
@@ -44,6 +55,14 @@ function formatWhen(value) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
+}
+
+function renderFollowLinks() {
+  const have = new Set(((state.scan && state.scan.filters) || []).map((item) => item.officialName));
+  els.followLinks.innerHTML = NEVER_SINK.map(([name, label, url]) => {
+    const present = have.has(name);
+    return `<a class="${present ? "have" : ""}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(label)}</strong><span>${present ? "받아 둠" : "팔로우 페이지"}</span></a>`;
+  }).join("");
 }
 
 function renderDates() {
@@ -103,6 +122,7 @@ function renderPaths() {
 function renderScan() {
   const scan = state.scan;
   renderDates();
+  renderFollowLinks();
   if (!scan.paths.onlineExists) {
     els.filters.innerHTML = empty("온라인 필터 폴더를 찾지 못했습니다. 경로를 확인하세요.");
   } else if (!scan.filters.length) {
@@ -190,6 +210,7 @@ async function saveAndScan() {
 }
 
 async function load() {
+  renderFollowLinks();
   els.result.innerHTML = empty("폴더를 검사하는 중입니다.");
   try {
     const data = await api("/api/state");
@@ -205,6 +226,7 @@ async function load() {
   } catch (error) {
     els.onlineDate.textContent = "확인 실패";
     els.poongDate.textContent = "확인 실패";
+    renderFollowLinks();
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
   }
 }

@@ -121,6 +121,30 @@ button:disabled { opacity: 0.55; cursor: wait; }
 .options { flex-wrap: wrap; margin-top: 14px; color: var(--muted); font-size: 14px; }
 .options label { display: flex; gap: 6px; align-items: center; }
 
+.follow-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 8px;
+}
+
+.follow-links a {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  background: var(--chip);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-decoration: none;
+}
+
+.follow-links a strong,
+.follow-links a span { white-space: nowrap; }
+.follow-links a span { color: var(--muted); font-size: 12px; flex: none; }
+.follow-links a.have { border-color: #3f6a45; }
+
 .stack { display: grid; gap: 8px; }
 .card, .empty, .warn {
   border: 1px solid var(--line);
@@ -160,6 +184,7 @@ dialog::backdrop { background: rgba(8, 6, 4, 0.72); }
 @media (max-width: 800px) {
   .dates, .top, .grid, .path-row { display: grid; }
   .dates { grid-template-columns: 1fr; }
+  .follow-links { grid-template-columns: 1fr; }
   .path-row label { width: auto; }
   h1 { font-size: 28px; }
 }

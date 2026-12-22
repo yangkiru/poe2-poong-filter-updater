@@ -6,7 +6,7 @@ Path of Exile 2에서 팔로우한 온라인 필터가 갱신되면, 기존 풍�
 
 ## 준비
 
-1. 공식 사이트에서 쓸 온라인 필터를 팔로우합니다. 예: `NeverSink-3strict-PoE2`, `NeverSink-4verystr-PoE2`, `NeverSink-5uberstr-PoE2`
+1. 프로그램의 네버싱크 구독 버튼으로 필터 페이지를 연 뒤, 카카오게임즈에 로그인해 팔로우합니다. 프로그램이 계정에 대신 팔로우하지는 않습니다. 예: `NeverSink-3strict-PoE2`, `NeverSink-4verystr-PoE2`, `NeverSink-5uberstr-PoE2`
 2. 게임을 한 번 실행해 필터가 받아지게 합니다.
 3. 사운드 링크가 들어 있는 기존 필터를 게임 폴더에 둡니다.
 
