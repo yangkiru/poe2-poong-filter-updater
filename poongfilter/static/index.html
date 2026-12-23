@@ -72,6 +72,22 @@
     </section>
 
     <section class="panel">
+      <h2>커스텀 필터</h2>
+      <p class="hint">온라인 필터 이름, 카카오 필터 주소, 받아 둔 온라인 필터 파일, 로컬 필터 경로를 넣을 수 있습니다. 고른 묶음의 풍필터 소리를 그 필터에 붙입니다.</p>
+      <div class="path-row">
+        <label for="customFilter">필터</label>
+        <input id="customFilter" placeholder="Uber-Strict Filter, 필터 주소, 또는 C:\...\내필터.filter" />
+        <button id="customBrowse" class="ghost" type="button">찾아보기</button>
+      </div>
+      <div class="path-row">
+        <label for="customPack">소리 묶음</label>
+        <select id="customPack"></select>
+        <button id="customApply" class="primary" type="button">소리 적용</button>
+      </div>
+      <div id="customResult" class="stack"></div>
+    </section>
+
+    <section class="panel">
       <h2>만들 필터</h2>
       <div id="planned" class="stack"></div>
     </section>

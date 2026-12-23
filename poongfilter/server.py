@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .custom import apply_custom_filter
 from .generate import scan, update
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
 from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url
@@ -235,7 +236,8 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/browse":
             query = parse_qs(parsed.query)
             raw = (query.get("path") or [""])[0]
-            self._send_json(200, browse(raw))
+            include_files = (query.get("files") or [""])[0] == "1"
+            self._send_json(200, browse(raw, include_files))
             return
         self._send_json(404, {"error": "없는 주소입니다."})
 
@@ -290,6 +292,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(500, {"error": f"폴더를 열지 못했습니다: {exc}"})
                 return
             self._send_json(200, {"ok": True})
+            return
+
+        if parsed.path == "/api/custom-apply":
+            with STATE.lock:
+                settings = dict(STATE.settings)
+            try:
+                payload = apply_custom_filter(
+                    settings,
+                    str((body or {}).get("filter") or ""),
+                    str((body or {}).get("pack") or ""),
+                )
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(500, {"error": f"커스텀 필터를 만들지 못했습니다: {exc}"})
+                return
+            with STATE.lock:
+                scanned = public_scan(settings)
+            self._send_json(200, {"custom": payload, "scan": scanned, "settings": settings})
             return
 
         if parsed.path == "/api/update":
@@ -349,9 +371,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
-def browse(raw: str) -> dict:
+def browse(raw: str, include_files: bool = False) -> dict:
     if not raw:
-        return {"path": "", "parent": "", "dirs": _roots(), "exists": True}
+        return {"path": "", "parent": "", "dirs": _roots(), "files": [], "exists": True}
     path = Path(raw).expanduser()
     if path.is_file():
         path = path.parent
@@ -360,17 +382,24 @@ def browse(raw: str) -> dict:
     if not current.is_dir():
         current = Path.home()
     dirs = []
+    files = []
     try:
         for entry in sorted(current.iterdir(), key=lambda item: item.name.lower()):
             if entry.is_dir() and not entry.name.startswith("."):
                 dirs.append(entry.name)
+            elif include_files and entry.is_file() and (
+                entry.suffix.lower() == ".filter" or entry.suffix == ""
+            ):
+                files.append(entry.name)
     except OSError:
         dirs = []
+        files = []
     parent = str(current.parent) if current.parent != current else ""
     return {
         "path": str(current),
         "parent": parent,
         "dirs": dirs,
+        "files": files,
         "exists": exists,
         "requested": str(path),
     }

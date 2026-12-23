@@ -24,6 +24,7 @@ const state = {
   versions: null,
   browseKey: null,
   browsePath: "",
+  browseFiles: false,
   loadAlertShown: false,
   refreshAfterFollow: false,
   confirmRefresh: false,
@@ -52,6 +53,11 @@ const els = {
   doneBody: document.getElementById("doneBody"),
   followLinks: document.getElementById("followLinks"),
   versionNotice: document.getElementById("versionNotice"),
+  customFilter: document.getElementById("customFilter"),
+  customPack: document.getElementById("customPack"),
+  customBrowse: document.getElementById("customBrowse"),
+  customApply: document.getElementById("customApply"),
+  customResult: document.getElementById("customResult"),
 };
 
 function formatWhen(value) {
@@ -224,11 +230,24 @@ function renderPaths() {
   els.removeStale.checked = !!state.settings.removeStale;
 }
 
+function renderPacks() {
+  const packs = [];
+  for (const item of (state.scan && state.scan.existing) || []) {
+    if (item.pack && !packs.includes(item.pack)) packs.push(item.pack);
+  }
+  const current = els.customPack.value;
+  els.customPack.innerHTML = packs.length
+    ? packs.map((pack) => `<option value="${escapeHtml(pack)}">${escapeHtml(pack)}</option>`).join("")
+    : `<option value="">소리 묶음 없음</option>`;
+  if (packs.includes(current)) els.customPack.value = current;
+}
+
 function renderScan() {
   const scan = state.scan;
   renderDates();
   renderVersionNotice();
   renderFollowLinks();
+  renderPacks();
   if (!scan.paths.onlineExists) {
     els.filters.innerHTML = empty("온라인 필터 폴더를 찾지 못했습니다. 경로를 확인하세요.");
   } else if (!scan.filters.length) {
@@ -352,24 +371,32 @@ async function refreshFilters(showAlert) {
   }
 }
 
-async function openBrowser(key) {
+async function openBrowser(key, files) {
   state.browseKey = key;
+  state.browseFiles = !!files;
   const input = document.getElementById(key);
-  state.browsePath = input ? input.value.trim() : "";
+  const raw = input ? input.value.trim() : "";
+  state.browsePath = files && state.settings ? (state.settings.gameDir || raw) : raw;
+  if (files && raw && !/^https?:\/\//i.test(raw) && (raw.includes("\\") || raw.includes("/"))) {
+    state.browsePath = raw;
+  }
   await refreshBrowser();
   els.browser.showModal();
 }
 
 async function refreshBrowser() {
-  const data = await api(`/api/browse?path=${encodeURIComponent(state.browsePath)}`);
+  const files = state.browseFiles ? "&files=1" : "";
+  const data = await api(`/api/browse?path=${encodeURIComponent(state.browsePath)}${files}`);
   state.browsePath = data.path;
   els.browserPath.textContent = data.path || "드라이브 또는 홈";
   els.browserUp.disabled = !data.parent && !!data.path;
   els.browserUp.dataset.parent = data.parent || "";
   const names = data.dirs || [];
-  els.browserList.innerHTML = names.length
-    ? names.map((name) => `<button type="button" class="ghost" data-dir="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join("")
-    : empty("하위 폴더가 없습니다.");
+  const fileNames = data.files || [];
+  const dirButtons = names.map((name) => `<button type="button" class="ghost" data-dir="${escapeHtml(name)}">${escapeHtml(name)}</button>`);
+  const fileButtons = fileNames.map((name) => `<button type="button" class="ghost" data-file="${escapeHtml(name)}">${escapeHtml(name)}</button>`);
+  const buttons = [...dirButtons, ...fileButtons];
+  els.browserList.innerHTML = buttons.length ? buttons.join("") : empty("하위 폴더가 없습니다.");
 }
 
 els.paths.addEventListener("click", (event) => {
@@ -468,13 +495,59 @@ els.updateBtn.addEventListener("click", async () => {
   }
 });
 
+els.customBrowse.addEventListener("click", () => {
+  openBrowser("customFilter", true);
+});
+
+els.customApply.addEventListener("click", async () => {
+  els.customApply.disabled = true;
+  els.customApply.textContent = "적용 중";
+  try {
+    const data = await api("/api/custom-apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filter: els.customFilter.value.trim(),
+        pack: els.customPack.value,
+      }),
+    });
+    state.scan = data.scan;
+    renderScan();
+    const custom = data.custom;
+    const kind = custom.kind === "online" ? "온라인 필터" : "로컬 필터";
+    const warnings = (custom.warnings || []).map((item) => `<div class="warn">${escapeHtml(item)}</div>`).join("");
+    els.customResult.innerHTML = `<div class="card ok">${escapeHtml(custom.outputName)}에 ${escapeHtml(custom.pack)} 소리를 붙였습니다.</div><div class="meta">${escapeHtml(kind)} · ${escapeHtml(custom.officialName)} · 소리 ${custom.applied}개 · ${escapeHtml(custom.soundFrom)}</div>${warnings}`;
+    showDone("커스텀 필터를 만들었습니다", `${custom.outputName} 파일을 저장했습니다. 게임에서 아이템 필터를 새로고침하세요.`);
+  } catch (error) {
+    els.customResult.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
+    showDone("커스텀 필터를 만들지 못했습니다", error.message);
+  } finally {
+    els.customApply.disabled = false;
+    els.customApply.textContent = "소리 적용";
+  }
+});
+
 els.browserList.addEventListener("click", async (event) => {
+  const file = event.target.closest("[data-file]");
+  if (file) {
+    const input = document.getElementById(state.browseKey);
+    if (input) input.value = joinBrowse(state.browsePath, file.dataset.file);
+    els.browser.close();
+    return;
+  }
   const button = event.target.closest("[data-dir]");
   if (!button) return;
-  const base = state.browsePath.replace(/[\\/]+$/, "");
-  state.browsePath = base ? `${base}/${button.dataset.dir}` : button.dataset.dir;
+  state.browsePath = joinBrowse(state.browsePath, button.dataset.dir);
   await refreshBrowser();
 });
+
+function joinBrowse(parent, name) {
+  if (!parent) return name;
+  if (parent === "/") return `/${name}`;
+  const trimmed = parent.replace(/[\\/]+$/, "");
+  const sep = parent.includes("\\") ? "\\" : "/";
+  return `${trimmed}${sep}${name}`;
+}
 
 els.browserUp.addEventListener("click", async () => {
   state.browsePath = els.browserUp.dataset.parent || "";
@@ -485,6 +558,7 @@ els.browserUse.addEventListener("click", async () => {
   const input = document.getElementById(state.browseKey);
   if (input) input.value = state.browsePath;
   els.browser.close();
+  if (state.browseKey === "customFilter") return;
   await saveAndScan();
 });
 

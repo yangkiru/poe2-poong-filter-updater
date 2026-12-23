@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from poongfilter.blocks import transfer_sounds
+from poongfilter.custom import apply_custom_filter, filter_id_from_input, resolve_filter
 from poongfilter.generate import scan, update
 from poongfilter.local import scan_existing_filters
 from poongfilter.online import parse_header, scan_online_filters
@@ -257,6 +258,43 @@ class GenerateTests(unittest.TestCase):
         self.assertNotIn('CustomAlertSound "풍1-3.mp3" 280', other)
         again = scan(self.online, [self.root], self.root)
         self.assertFalse(any(item["created"] for item in again.planned))
+
+    def _settings(self) -> dict:
+        return {
+            "gameDir": str(self.root),
+            "onlineDir": str(self.online),
+            "soundDir": str(self.root),
+            "outputDir": str(self.root),
+        }
+
+    def test_custom_apply_uses_local_and_online_filters(self) -> None:
+        local = self.root / "내커스텀.filter"
+        local.write_text(
+            ONLINE.format(name="My Custom Filter", strictness="CUSTOM"),
+            encoding="utf-8",
+        )
+        local_result = apply_custom_filter(self._settings(), str(local), "풍1")
+        self.assertEqual(local_result["kind"], "local")
+        self.assertEqual(local_result["outputName"], "풍1 - CUSTOM.filter")
+        local_text = (self.root / "풍1 - CUSTOM.filter").read_text(encoding="utf-8")
+        self.assertIn('CustomAlertSound "풍1-3.mp3" 280', local_text)
+        self.assertIn("My Custom Filter", local_text)
+        self.assertTrue(local.is_file())
+
+        online_result = apply_custom_filter(self._settings(), "NeverSink-5uberstr-PoE2", "풍1")
+        self.assertEqual(online_result["kind"], "online")
+        self.assertEqual(online_result["officialName"], "NeverSink-5uberstr-PoE2")
+        online_text = (self.root / "풍1 - 5-UBER-STRICT.filter").read_text(encoding="utf-8")
+        self.assertIn('CustomAlertSound "풍1-3.mp3" 280', online_text)
+        self.assertIn("# source: NeverSink-5uberstr-PoE2", online_text)
+
+        by_id = resolve_filter("a8Kx2m", self._settings())
+        self.assertEqual(by_id.kind, "online")
+        self.assertEqual(by_id.official_name, "NeverSink-5uberstr-PoE2")
+        self.assertEqual(
+            filter_id_from_input("https://poe2.kakaogames.com/item-filter/YP1pMltR"),
+            "YP1pMltR",
+        )
 
     def test_downloaded_filter_without_local_poong_needs_update(self) -> None:
         missing_local = compare_versions("1.0.2.2026.356.21", "1.0.2.2026.356.21", [])
