@@ -31,7 +31,7 @@ body {
   font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
 }
 
-.dates, .top, .tab-shell {
+.dates, .top, .tab-shell, .progress-wrap {
   width: min(1120px, calc(100% - 32px));
   margin: 0 auto;
 }
@@ -97,6 +97,36 @@ h2 { font-size: 18px; }
   line-height: 1.45;
   text-align: right;
 }
+
+.credits a { color: var(--accent); }
+
+.progress-wrap {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.progress-wrap[hidden] { display: none; }
+
+.progress-label { color: var(--muted); font-size: 13px; }
+.progress-pct { color: var(--text); font-size: 13px; }
+.progress {
+  grid-column: 1 / -1;
+  height: 10px;
+  border-radius: 999px;
+  background: #2a241d;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.progress-bar {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+
+#updateBody { white-space: pre-line; }
 
 .lead, .hint { color: var(--muted); line-height: 1.5; }
 .lead { margin: 8px 0 0; max-width: 46rem; }
@@ -206,7 +236,14 @@ button {
 
 .primary { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .ghost { background: var(--chip); color: var(--text); border: 1px solid var(--line); }
-button:disabled { opacity: 0.55; cursor: wait; }
+button:disabled { opacity: 1; cursor: default; }
+button.ghost:disabled, #programUpdateBtn:disabled {
+  color: #efe6da;
+  background: #2f2821;
+  border-color: #6a5d4e;
+}
+button.primary:disabled { opacity: 0.7; }
+button.busy:disabled { cursor: wait; }
 
 .options { flex-wrap: wrap; margin-top: 14px; color: var(--muted); font-size: 14px; }
 .options label { display: flex; gap: 6px; align-items: center; }
@@ -280,6 +317,7 @@ dialog::backdrop { background: rgba(8, 6, 4, 0.72); }
 
 @media (max-width: 800px) {
   .dates, .top, .grid, .path-row { display: grid; }
+  .progress-wrap:not([hidden]) { display: grid; }
   .tabs { overflow-x: auto; flex-wrap: nowrap; gap: 6px; padding: 8px; }
   .tab { flex: none; padding: 8px 10px; font-size: 14px; }
   .dates { grid-template-columns: 1fr 1fr; padding-top: 10px; gap: 8px; }
@@ -293,6 +331,7 @@ dialog::backdrop { background: rgba(8, 6, 4, 0.72); }
   .path-row label { width: auto; }
   .top-actions { justify-items: stretch; }
   .action-buttons { justify-content: stretch; }
+  .action-buttons { flex-wrap: wrap; }
   .action-buttons button { flex: 1; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
   .credits { text-align: left; }
 }

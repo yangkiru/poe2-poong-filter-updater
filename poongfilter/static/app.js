@@ -29,6 +29,8 @@ const state = {
   loadAlertShown: false,
   refreshAfterFollow: false,
   confirmRefresh: false,
+  packageInfo: null,
+  progressTimer: null,
 };
 
 const els = {
@@ -38,7 +40,20 @@ const els = {
   planned: document.getElementById("planned"),
   result: document.getElementById("result"),
   updateBtn: document.getElementById("updateBtn"),
+  programUpdateBtn: document.getElementById("programUpdateBtn"),
   refreshBtn: document.getElementById("refreshBtn"),
+  programVersion: document.getElementById("programVersion"),
+  authorLink: document.getElementById("authorLink"),
+  progressWrap: document.getElementById("progressWrap"),
+  progressLabel: document.getElementById("progressLabel"),
+  progressBar: document.getElementById("progressBar"),
+  progressPct: document.getElementById("progressPct"),
+  updateDialog: document.getElementById("updateDialog"),
+  updateTitle: document.getElementById("updateTitle"),
+  updateBody: document.getElementById("updateBody"),
+  updateNow: document.getElementById("updateNow"),
+  updateLater: document.getElementById("updateLater"),
+  updateCancel: document.getElementById("updateCancel"),
   doneConfirm: document.getElementById("doneConfirm"),
   rebaseBtn: document.getElementById("rebaseBtn"),
   browser: document.getElementById("browser"),
@@ -158,11 +173,104 @@ function loadAlert() {
   return ["확인했습니다", "받아 둔 온라인 필터와 풍필터는 페이지 버전과 같습니다."];
 }
 
+function packageLines() {
+  const info = state.packageInfo;
+  const lines = [];
+  if (!info) {
+    lines.push("프로그램 업데이트를 확인하지 못했습니다.");
+  } else if (info.error) {
+    lines.push(`프로그램: ${info.error}`);
+  } else if (info.programUpdate) {
+    lines.push(`풍필터 업데이터: 업데이트가 있습니다. 현재 ${info.currentVersion}, 최신 ${info.latestVersion}`);
+  } else {
+    lines.push(`풍필터 업데이터: ${info.currentVersion}, 최신입니다.`);
+  }
+  if (info && info.soundUpdate) lines.push("사운드: 새 사운드가 있습니다.");
+  else if (info && info.hasSounds) lines.push("사운드: 최신입니다.");
+  else if (info && !info.error) lines.push("사운드: 최신 릴리즈에 사운드 묶음이 없습니다.");
+  if (info && info.filterUpdate) lines.push("배포 풍필터: 새 필터가 있습니다.");
+  const [, filterBody] = loadAlert();
+  lines.push(`풍필터: ${filterBody}`);
+  return lines.join("\n");
+}
+
+function needsLaunchUpdate() {
+  const info = state.packageInfo || {};
+  const versions = state.versions || {};
+  return !!(info.programUpdate || info.soundUpdate || info.filterUpdate || versions.poongUpdateNeeded);
+}
+
 function showLoadAlert() {
   if (state.loadAlertShown) return;
   state.loadAlertShown = true;
-  const [title, body] = loadAlert();
-  showDone(title, body);
+  els.updateTitle.textContent = needsLaunchUpdate() ? "업데이트가 필요합니다" : "업데이트를 확인했습니다";
+  els.updateBody.textContent = packageLines();
+  els.updateNow.disabled = !needsLaunchUpdate();
+  if (!els.updateDialog.open) els.updateDialog.showModal();
+}
+
+function renderPackage() {
+  const info = state.packageInfo;
+  if (!info) {
+    els.programVersion.textContent = "프로그램 확인 실패";
+    els.programUpdateBtn.disabled = true;
+    return;
+  }
+  els.programVersion.textContent = info.latestVersion
+    ? `프로그램 ${info.currentVersion} · 최신 ${info.latestVersion}`
+    : `프로그램 ${info.currentVersion}`;
+  els.programUpdateBtn.disabled = !(info.programUpdate || info.soundUpdate || info.filterUpdate);
+  if (info.authorLink) {
+    els.authorLink.hidden = false;
+    els.authorLink.href = info.authorLink;
+  } else {
+    els.authorLink.hidden = true;
+    els.authorLink.removeAttribute("href");
+  }
+}
+
+async function refreshPackage() {
+  try {
+    state.packageInfo = await api("/api/package");
+  } catch (error) {
+    state.packageInfo = { error: error.message, programUpdate: false, currentVersion: "", latestVersion: "" };
+  }
+  renderPackage();
+}
+
+function setProgress(percent, label, active) {
+  els.progressWrap.hidden = !active && percent <= 0;
+  if (active || percent > 0) els.progressWrap.hidden = false;
+  const value = Math.max(0, Math.min(100, Number(percent) || 0));
+  els.progressLabel.textContent = label || "업데이트 중";
+  els.progressBar.style.width = `${value}%`;
+  els.progressPct.textContent = `${value}%`;
+  if (!active) {
+    window.setTimeout(() => {
+      if (!state.progressTimer) els.progressWrap.hidden = true;
+    }, 1200);
+  }
+}
+
+function startProgress() {
+  stopProgress(false);
+  setProgress(1, "업데이트를 시작합니다", true);
+  state.progressTimer = window.setInterval(async () => {
+    try {
+      const data = await api("/api/progress");
+      setProgress(data.percent, data.label, data.active || data.percent < 100);
+    } catch (error) {
+      els.progressLabel.textContent = error.message;
+    }
+  }, 250);
+}
+
+function stopProgress(hide) {
+  if (state.progressTimer) {
+    window.clearInterval(state.progressTimer);
+    state.progressTimer = null;
+  }
+  if (hide) els.progressWrap.hidden = true;
 }
 
 async function refreshVersions(showAlert) {
@@ -359,6 +467,7 @@ async function load(showAlert) {
     renderScan();
     renderResult(data.lastUpdate);
     if (showAlert) state.loadAlertShown = false;
+    await refreshPackage();
     await refreshVersions(showAlert);
     if (data.lastError) {
       els.result.innerHTML = `<div class="warn">${escapeHtml(data.lastError)}</div>` + els.result.innerHTML;
@@ -482,24 +591,31 @@ els.tabs.addEventListener("click", (event) => {
   if (tab) showTab(tab.dataset.tab);
 });
 
+async function runFilterUpdate() {
+  const data = await api("/api/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  state.scan = data.scan;
+  renderScan();
+  refreshVersions(false);
+  renderResult(data.update);
+  showTab("result");
+  return data.update;
+}
+
 els.updateBtn.addEventListener("click", async () => {
   els.updateBtn.disabled = true;
+  els.updateBtn.classList.add("busy");
   els.updateBtn.textContent = "업데이트 중";
+  startProgress();
   try {
     await saveAndScan();
-    const data = await api("/api/update", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    state.scan = data.scan;
-    renderScan();
-    refreshVersions(false);
-    renderResult(data.update);
-    showTab("result");
-    const saved = (data.update.written || []).length + (data.update.unchanged || []).length;
+    const update = await runFilterUpdate();
+    const saved = (update.written || []).length + (update.unchanged || []).length;
     if (saved) {
-      alertIfComplete(data.update);
+      alertIfComplete(update);
     } else {
       showDone("업데이트가 완료되지 않았습니다", "저장된 필터가 없습니다. 폴더와 기존 풍필터를 확인하세요.");
     }
@@ -508,9 +624,77 @@ els.updateBtn.addEventListener("click", async () => {
     showTab("result");
     showDone("업데이트가 완료되지 않았습니다", error.message);
   } finally {
+    stopProgress(false);
+    setProgress(100, "풍필터 업데이트를 마쳤습니다", false);
     els.updateBtn.disabled = false;
+    els.updateBtn.classList.remove("busy");
     els.updateBtn.textContent = "풍필터 업데이트";
   }
+});
+
+async function runProgramUpdate(includeFilters) {
+  els.programUpdateBtn.disabled = true;
+  els.programUpdateBtn.classList.add("busy");
+  els.updateBtn.disabled = true;
+  startProgress();
+  try {
+    await saveAndScan();
+    const info = state.packageInfo || {};
+    let packageResult = null;
+    if (info.programUpdate || info.soundUpdate || info.filterUpdate) {
+      const data = await api("/api/package-update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      packageResult = data.package;
+      state.scan = data.scan;
+      renderScan();
+    }
+    let update = null;
+    if (includeFilters && state.versions && state.versions.poongUpdateNeeded) {
+      update = await runFilterUpdate();
+    }
+    await refreshPackage();
+    const parts = [];
+    if (packageResult) {
+      parts.push(`릴리즈 ${packageResult.release}`);
+      if ((packageResult.sounds || []).length) parts.push(`사운드 ${packageResult.sounds.length}개`);
+      if ((packageResult.filters || []).length) parts.push(`풍필터 ${packageResult.filters.length}개`);
+      if (packageResult.restart) parts.push("업데이터를 다시 시작합니다");
+      else if (packageResult.exe) parts.push("새 업데이터를 받았습니다");
+    }
+    if (update) {
+      const saved = (update.written || []).length + (update.unchanged || []).length;
+      parts.push(`풍필터 ${saved}개`);
+    }
+    showDone("업데이트를 마쳤습니다", parts.join(" · ") || "적용할 업데이트가 없습니다.");
+  } catch (error) {
+    showDone("업데이트가 완료되지 않았습니다", error.message);
+  } finally {
+    stopProgress(false);
+    setProgress(100, "업데이트를 마쳤습니다", false);
+    els.programUpdateBtn.classList.remove("busy");
+    els.updateBtn.disabled = false;
+    renderPackage();
+  }
+}
+
+els.programUpdateBtn.addEventListener("click", () => {
+  runProgramUpdate(false);
+});
+
+els.updateNow.addEventListener("click", () => {
+  els.updateDialog.close();
+  runProgramUpdate(true);
+});
+
+els.updateLater.addEventListener("click", () => {
+  els.updateDialog.close();
+});
+
+els.updateCancel.addEventListener("click", () => {
+  els.updateDialog.close();
 });
 
 els.customBrowse.addEventListener("click", () => {

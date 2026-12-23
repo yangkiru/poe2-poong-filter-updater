@@ -1,0 +1,358 @@
+"""GitHub 최신 릴리즈의 업데이터와 사운드를 확인하고 받는다."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+from urllib.parse import urlparse
+
+from . import __version__
+from .paths import settings_path
+
+GITHUB_OWNER = "yangkiru"
+GITHUB_REPO = "poe2-poong-filter-updater"
+RELEASE_API = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
+README_RAW = f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/main/README.md"
+EXE_NAME = "PoongFilterUpdater.exe"
+SOUNDS_NAME = "sounds.zip"
+FILTERS_NAME = "filters.zip"
+PACKAGE_NAME = ".poong-package.json"
+SOUND_SUFFIXES = {".mp3", ".wav", ".ogg"}
+MAX_DOWNLOAD = 500 * 1024 * 1024
+ALLOWED_HOSTS = {
+    "api.github.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "raw.githubusercontent.com",
+}
+AUTHOR_LINK_PREFIX = "게시글 링크:"
+
+
+def version_key(value: str) -> tuple[int, ...]:
+    text = (value or "").strip().lstrip("vV")
+    parts: list[int] = []
+    for chunk in text.replace("-", ".").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts or [0])
+
+
+def is_newer(remote: str, local: str) -> bool:
+    if not remote:
+        return False
+    return version_key(remote) > version_key(local)
+
+
+def parse_author_link(readme: str) -> str:
+    for line in readme.replace("\r\n", "\n").split("\n"):
+        stripped = line.strip()
+        if not stripped.startswith(AUTHOR_LINK_PREFIX):
+            continue
+        value = stripped[len(AUTHOR_LINK_PREFIX) :].strip()
+        if value.startswith("<") and value.endswith(">"):
+            value = value[1:-1].strip()
+        if value.startswith("[") and "](" in value and value.endswith(")"):
+            value = value[value.rfind("(") + 1 : -1].strip()
+        if value.startswith("http://") or value.startswith("https://"):
+            return value
+        return ""
+    return ""
+
+
+def fetch_author_link() -> str:
+    try:
+        text = _read_text(README_RAW, limit=200_000)
+    except (OSError, ValueError, urllib.error.URLError, TimeoutError):
+        return ""
+    return parse_author_link(text)
+
+
+def fetch_latest_release() -> dict:
+    payload = json.loads(_read_text(RELEASE_API, limit=1_000_000))
+    if not isinstance(payload, dict):
+        raise ValueError("릴리즈 정보를 읽지 못했습니다.")
+    tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
+    assets = []
+    for item in payload.get("assets") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "")
+        url = str(item.get("browser_download_url") or "")
+        if not name or not url:
+            continue
+        assets.append(
+            {
+                "name": name,
+                "url": url,
+                "size": int(item.get("size") or 0),
+                "digest": str(item.get("digest") or ""),
+            }
+        )
+    return {
+        "tag": tag,
+        "name": str(payload.get("name") or tag),
+        "publishedAt": str(payload.get("published_at") or ""),
+        "assets": assets,
+        "htmlUrl": str(payload.get("html_url") or ""),
+    }
+
+
+def package_state() -> dict:
+    release = None
+    error = ""
+    try:
+        release = fetch_latest_release()
+    except (OSError, ValueError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        error = f"최신 릴리즈를 확인하지 못했습니다: {exc}"
+    author_link = fetch_author_link()
+    installed = read_installed()
+    assets = {item["name"]: item for item in (release or {}).get("assets") or []}
+    latest = (release or {}).get("tag") or ""
+    program_update = is_newer(latest, __version__)
+    sound_asset = assets.get(SOUNDS_NAME)
+    filter_asset = assets.get(FILTERS_NAME)
+    sound_update = bool(sound_asset) and (
+        installed.get("soundsDigest") != _digest(sound_asset) or installed.get("release") != latest
+    )
+    filter_update = bool(filter_asset) and (
+        installed.get("filtersDigest") != _digest(filter_asset) or installed.get("release") != latest
+    )
+    if sound_asset and not installed.get("soundsDigest"):
+        sound_update = True
+    if filter_asset and not installed.get("filtersDigest"):
+        filter_update = True
+    return {
+        "currentVersion": __version__,
+        "latestVersion": latest,
+        "programUpdate": program_update,
+        "soundUpdate": sound_update,
+        "filterUpdate": filter_update,
+        "hasSounds": bool(sound_asset),
+        "hasFilters": bool(filter_asset),
+        "hasExe": EXE_NAME in assets,
+        "publishedAt": (release or {}).get("publishedAt") or "",
+        "installedRelease": installed.get("release") or "",
+        "authorLink": author_link,
+        "error": error,
+        "releaseUrl": (release or {}).get("htmlUrl") or "",
+    }
+
+
+def apply_package_update(settings: dict, progress=None) -> dict:
+    _progress(progress, 2, "최신 릴리즈를 확인하는 중")
+    release = fetch_latest_release()
+    assets = {item["name"]: item for item in release["assets"]}
+    latest = release["tag"]
+    if not latest:
+        raise ValueError("최신 릴리즈 이름이 없습니다.")
+    work = Path(tempfile.mkdtemp(prefix="poong-release-"))
+    copied_sounds: list[str] = []
+    copied_filters: list[str] = []
+    downloaded_exe = ""
+    restart = False
+    try:
+        sound_asset = assets.get(SOUNDS_NAME)
+        if sound_asset:
+            archive = work / SOUNDS_NAME
+            _download(sound_asset, archive, progress, 8, 48, "사운드를 받는 중")
+            copied_sounds = _extract_sounds(archive, Path(settings["soundDir"]), progress)
+        filter_asset = assets.get(FILTERS_NAME)
+        if filter_asset:
+            archive = work / FILTERS_NAME
+            _download(filter_asset, archive, progress, 50, 72, "풍필터를 받는 중")
+            copied_filters = _extract_filters(archive, Path(settings["outputDir"]), progress)
+        exe_asset = assets.get(EXE_NAME)
+        program_update = is_newer(latest, __version__)
+        if exe_asset and program_update:
+            target = work / EXE_NAME
+            _download(exe_asset, target, progress, 74, 94, "업데이터를 받는 중")
+            downloaded_exe = str(_store_exe(target))
+            restart = schedule_exe_replace(Path(downloaded_exe))
+        write_installed(
+            {
+                "release": latest,
+                "soundsDigest": _digest(sound_asset) if sound_asset else "",
+                "filtersDigest": _digest(filter_asset) if filter_asset else "",
+            }
+        )
+        _progress(progress, 100, "프로그램과 사운드 업데이트를 마쳤습니다")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return {
+        "release": latest,
+        "sounds": copied_sounds,
+        "filters": copied_filters,
+        "exe": downloaded_exe,
+        "restart": restart,
+        "programUpdate": is_newer(latest, __version__),
+    }
+
+
+def read_installed() -> dict:
+    path = settings_path().parent / PACKAGE_NAME
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_installed(data: dict) -> None:
+    path = settings_path().parent / PACKAGE_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def schedule_exe_replace(new_exe: Path) -> bool:
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return False
+    current = Path(sys.executable).resolve()
+    if not new_exe.is_file() or current == new_exe.resolve():
+        return False
+    script = Path(tempfile.gettempdir()) / "poongfilter-replace.bat"
+    lines = [
+        "@echo off",
+        "ping 127.0.0.1 -n 4 > nul",
+        f'copy /y "{new_exe}" "{current}" > nul',
+        f'if errorlevel 1 copy /y "{new_exe}" "{current.with_suffix(".new.exe")}" > nul',
+        f'start "" "{current}"',
+        'del "%~f0"',
+        "",
+    ]
+    script.write_text("\r\n".join(lines), encoding="utf-8")
+    subprocess.Popen(  # noqa: S603 - 방금 받은 업데이터로 자기 자신만 교체한다
+        ["cmd.exe", "/c", str(script)],
+        close_fds=True,
+        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+    )
+    return True
+
+
+def _store_exe(downloaded: Path) -> Path:
+    folder = settings_path().parent / "updates"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / EXE_NAME
+    shutil.copy2(downloaded, target)
+    return target
+
+
+def _extract_sounds(archive: Path, sound_dir: Path, progress) -> list[str]:
+    sound_dir.mkdir(parents=True, exist_ok=True)
+    return _extract(archive, sound_dir, SOUND_SUFFIXES, progress, "사운드를 푸는 중")
+
+
+def _extract_filters(archive: Path, output_dir: Path, progress) -> list[str]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    return _extract(archive, output_dir, {".filter"}, progress, "풍필터를 푸는 중")
+
+
+def _extract(archive: Path, dest: Path, suffixes: set[str], progress, label: str) -> list[str]:
+    written: list[str] = []
+    with zipfile.ZipFile(archive) as zipped:
+        members = [item for item in zipped.infolist() if not item.is_dir()]
+        total = max(len(members), 1)
+        for index, item in enumerate(members, start=1):
+            raw_name = item.filename.replace("\\", "/")
+            if raw_name.startswith("/") or ".." in Path(raw_name).parts:
+                raise ValueError("압축 파일 경로가 올바르지 않습니다.")
+            name = Path(raw_name).name
+            if not name or Path(name).suffix.lower() not in suffixes:
+                continue
+            if name.startswith("."):
+                continue
+            target = dest / name
+            if not _inside(dest, target):
+                raise ValueError("압축 파일 경로가 올바르지 않습니다.")
+            with zipped.open(item) as source, target.open("wb") as out:
+                shutil.copyfileobj(source, out)
+            written.append(name)
+            _progress(progress, min(99, 70 + int(20 * index / total)), f"{label} {index}/{total}")
+    return written
+
+
+def _inside(root: Path, target: Path) -> bool:
+    try:
+        target.resolve().relative_to(root.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def _download(asset: dict, dest: Path, progress, start: int, end: int, label: str) -> None:
+    url = str(asset.get("url") or "")
+    _assert_url(url)
+    request = urllib.request.Request(url, headers={"User-Agent": "PoongFilterUpdater"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        final = response.geturl()
+        _assert_url(final)
+        total = int(response.headers.get("Content-Length") or asset.get("size") or 0)
+        if total > MAX_DOWNLOAD:
+            raise ValueError("받을 파일이 너무 큽니다.")
+        read = 0
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("wb") as handle:
+            while True:
+                chunk = response.read(64 * 1024)
+                if not chunk:
+                    break
+                read += len(chunk)
+                if read > MAX_DOWNLOAD:
+                    raise ValueError("받을 파일이 너무 큽니다.")
+                handle.write(chunk)
+                if total > 0:
+                    ratio = min(read / total, 1)
+                    _progress(progress, start + int((end - start) * ratio), label)
+    if asset.get("size") and dest.stat().st_size != int(asset["size"]):
+        raise ValueError(f"{asset.get('name')} 크기가 릴리즈와 다릅니다.")
+    digest = str(asset.get("digest") or "")
+    if digest.startswith("sha256:"):
+        actual = hashlib.sha256(dest.read_bytes()).hexdigest()
+        if actual != digest.split(":", 1)[1]:
+            raise ValueError(f"{asset.get('name')} 확인값이 릴리즈와 다릅니다.")
+
+
+def _read_text(url: str, limit: int) -> str:
+    _assert_url(url)
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": "application/vnd.github+json, text/plain", "User-Agent": "PoongFilterUpdater"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        _assert_url(response.geturl())
+        raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("응답이 너무 큽니다.")
+    return raw.decode("utf-8")
+
+
+def _assert_url(url: str) -> None:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in ALLOWED_HOSTS:
+        raise ValueError("허용되지 않은 다운로드 주소입니다.")
+
+
+def _digest(asset: dict | None) -> str:
+    if not asset:
+        return ""
+    digest = str(asset.get("digest") or "")
+    if digest:
+        return digest
+    return f"size:{asset.get('size') or 0}"
+
+
+def _progress(progress, percent: int, label: str) -> None:
+    if progress:
+        progress(max(0, min(100, percent)), label)

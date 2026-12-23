@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .custom import apply_custom_filter
 from .generate import scan, update
+from .release import apply_package_update, package_state
 from .sounds import connect_sound, list_filter_blocks
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
 from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url
@@ -30,6 +31,9 @@ class AppState:
         self.last_scan: dict | None = None
         self.last_update: dict | None = None
         self.last_error = ""
+        self.progress = {"active": False, "percent": 0, "label": ""}
+        self.httpd: ThreadingHTTPServer | None = None
+        self.restart = False
 
 
 STATE = AppState()
@@ -155,6 +159,11 @@ def open_folder(raw: str) -> None:
     subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def set_progress(percent: int, label: str, active: bool = True) -> None:
+    with STATE.lock:
+        STATE.progress = {"active": active, "percent": percent, "label": label}
+
+
 def run_update(settings: dict) -> dict:
     result = update(
         Path(settings["onlineDir"]),
@@ -162,6 +171,7 @@ def run_update(settings: dict) -> dict:
         Path(settings["outputDir"]),
         Path(settings["soundDir"]),
         remove_stale=False,
+        progress=lambda percent, label: set_progress(percent, label),
     )
     return {
         "written": result.written,
@@ -233,6 +243,19 @@ class Handler(BaseHTTPRequestHandler):
                     "lastError": last_error,
                 },
             )
+            return
+        if parsed.path == "/api/progress":
+            with STATE.lock:
+                payload = dict(STATE.progress)
+            self._send_json(200, payload)
+            return
+        if parsed.path == "/api/package":
+            try:
+                payload = package_state()
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(500, {"error": f"프로그램 업데이트를 확인하지 못했습니다: {exc}"})
+                return
+            self._send_json(200, payload)
             return
         if parsed.path == "/api/browse":
             query = parse_qs(parsed.query)
@@ -355,16 +378,42 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/update":
             with STATE.lock:
                 settings = dict(STATE.settings)
+            set_progress(1, "풍필터 업데이트를 시작합니다")
             try:
                 payload = run_update(settings)
             except Exception as exc:  # noqa: BLE001
+                set_progress(0, "업데이트에 실패했습니다", False)
                 self._send_json(500, {"error": f"업데이트에 실패했습니다: {exc}"})
                 return
             with STATE.lock:
                 STATE.last_update = payload
                 STATE.last_error = ""
                 scanned = public_scan(settings)
+            set_progress(100, "풍필터 업데이트를 마쳤습니다", False)
             self._send_json(200, {"update": payload, "scan": scanned, "settings": settings})
+            return
+
+        if parsed.path == "/api/package-update":
+            with STATE.lock:
+                settings = dict(STATE.settings)
+            set_progress(1, "프로그램 업데이트를 시작합니다")
+            try:
+                payload = apply_package_update(
+                    settings,
+                    progress=lambda percent, label: set_progress(percent, label),
+                )
+            except Exception as exc:  # noqa: BLE001
+                set_progress(0, "프로그램 업데이트에 실패했습니다", False)
+                self._send_json(500, {"error": f"프로그램 업데이트에 실패했습니다: {exc}"})
+                return
+            with STATE.lock:
+                scanned = public_scan(settings)
+                if payload.get("restart"):
+                    STATE.restart = True
+            set_progress(100, "프로그램 업데이트를 마쳤습니다", False)
+            self._send_json(200, {"package": payload, "scan": scanned, "settings": settings})
+            if payload.get("restart"):
+                threading.Thread(target=_restart_after_reply, daemon=True).start()
             return
 
         self._send_json(404, {"error": "없는 주소입니다."})
@@ -456,7 +505,17 @@ def _roots() -> list[str]:
     return [str(Path.home()), "/"]
 
 
+def _restart_after_reply() -> None:
+    import time
+
+    time.sleep(1.2)
+    httpd = STATE.httpd
+    if httpd is not None:
+        httpd.shutdown()
+
+
 def serve(host: str, port: int) -> ThreadingHTTPServer:
     STATE.settings = load_settings()
     httpd = ThreadingHTTPServer((host, port), Handler)
+    STATE.httpd = httpd
     return httpd

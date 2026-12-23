@@ -11,7 +11,7 @@ from pathlib import Path
 from .demo import write_demo
 from .generate import update
 from .paths import load_settings, save_settings
-from .server import serve
+from .server import STATE, serve
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -67,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
         print("종료합니다.")
     finally:
         httpd.server_close()
+    if STATE.restart:
+        print("새 업데이터로 바꿉니다.")
     return 0
 
 

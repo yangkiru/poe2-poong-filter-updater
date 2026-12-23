@@ -161,7 +161,10 @@ def update(
     sound_dir: Path | None = None,
     *,
     remove_stale: bool = False,
+    progress=None,
 ) -> UpdateResult:
+    if progress:
+        progress(4, "필터를 확인하는 중")
     scanned = scan(online_dir, existing_dirs, sound_dir)
     warnings = list(scanned.warnings) + list(scanned.skipped)
     if not scanned.filters:
@@ -169,6 +172,8 @@ def update(
     if not scanned.existing:
         warnings.append("사운드 링크가 있는 기존 필터가 없어, 받은 온라인 필터로 풍필터를 새로 만듭니다.")
     if not scanned.planned:
+        if progress:
+            progress(100, "만들 필터가 없습니다")
         return UpdateResult([], [], [], [], _unique(warnings), scanned.planned)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -178,13 +183,16 @@ def update(
     produced: list[str] = []
     by_name = {item.file_name: item for item in scanned.existing}
     by_source = {item.file_name: item for item in scanned.filters}
+    total = max(len(scanned.planned), 1)
 
-    for plan in scanned.planned:
+    for index, plan in enumerate(scanned.planned, start=1):
         online = by_source.get(plan["sourceFile"])
         if online is None:
             continue
         donor = by_name.get(plan.get("soundFrom") or plan.get("existingFile") or "")
         name = plan["outputName"]
+        if progress:
+            progress(8 + int(88 * index / total), f"{name} 업데이트 중 ({index}/{total})")
         produced.append(name)
         body, stats = transfer_sounds(online.text, donor.text if donor else online.text)
         if stats["unmatched"]:
@@ -217,6 +225,8 @@ def update(
                 removed.append(name)
 
     _write_manifest(output_dir, produced)
+    if progress:
+        progress(100, "풍필터 업데이트를 마쳤습니다")
     return UpdateResult(written, unchanged, removed, [], _unique(warnings), scanned.planned)
 
 

@@ -28,13 +28,22 @@
       <div class="credits">
         <div>풍필터 제작자: 보통풍뎅이</div>
         <div>업데이터 제작자: yangkiru</div>
+        <div id="programVersion">프로그램 확인 중</div>
+        <a id="authorLink" href="#" target="_blank" rel="noopener noreferrer" hidden>원작자 게시글</a>
       </div>
       <div class="action-buttons">
+        <button id="programUpdateBtn" class="ghost" type="button" disabled>프로그램 업데이트</button>
         <button id="refreshBtn" class="ghost" type="button">새로 고침</button>
         <button id="updateBtn" class="primary" type="button">풍필터 업데이트</button>
       </div>
     </div>
   </header>
+
+  <div class="progress-wrap" id="progressWrap" hidden>
+    <div class="progress-label" id="progressLabel">업데이트 중</div>
+    <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+    <div class="progress-pct" id="progressPct">0%</div>
+  </div>
 
   <div class="tab-shell">
   <nav class="tabs" role="tablist" aria-label="화면">
@@ -156,6 +165,18 @@
         <button id="doneConfirm" class="primary" type="submit">확인</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="updateDialog">
+    <div class="browser-card">
+      <h2 id="updateTitle">업데이트를 확인했습니다</h2>
+      <p id="updateBody" class="hint"></p>
+      <div class="browser-actions">
+        <button id="updateNow" class="primary" type="button">업데이트</button>
+        <button id="updateLater" class="ghost" type="button">나중에 하기</button>
+        <button id="updateCancel" class="ghost" type="button">취소</button>
+      </div>
+    </div>
   </dialog>
 
   <script src="/static/app.js"></script>
