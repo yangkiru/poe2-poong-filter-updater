@@ -273,18 +273,29 @@ class GenerateTests(unittest.TestCase):
             ONLINE.format(name="My Custom Filter", strictness="CUSTOM"),
             encoding="utf-8",
         )
-        local_result = apply_custom_filter(self._settings(), str(local), "풍1")
+        (self.root / "풍2 - 4-VERY-STRICT.filter").write_text(
+            EXISTING.format(name="NeverSink-4verystr-PoE2", strictness="4-VERY-STRICT").replace("풍1-", "풍2-"),
+            encoding="utf-8",
+        )
+        local_result = apply_custom_filter(self._settings(), str(local))
         self.assertEqual(local_result["kind"], "local")
-        self.assertEqual(local_result["outputName"], "풍1 - CUSTOM.filter")
-        local_text = (self.root / "풍1 - CUSTOM.filter").read_text(encoding="utf-8")
+        self.assertEqual(
+            local_result["written"],
+            ["풍1 - My Custom Filter.filter", "풍2 - My Custom Filter.filter"],
+        )
+        local_text = (self.root / "풍1 - My Custom Filter.filter").read_text(encoding="utf-8")
         self.assertIn('CustomAlertSound "풍1-3.mp3" 280', local_text)
         self.assertIn("My Custom Filter", local_text)
+        second = (self.root / "풍2 - My Custom Filter.filter").read_text(encoding="utf-8")
+        self.assertIn('CustomAlertSound "풍2-3.mp3" 280', second)
         self.assertTrue(local.is_file())
 
-        online_result = apply_custom_filter(self._settings(), "NeverSink-5uberstr-PoE2", "풍1")
+        online_result = apply_custom_filter(self._settings(), "NeverSink-5uberstr-PoE2")
         self.assertEqual(online_result["kind"], "online")
         self.assertEqual(online_result["officialName"], "NeverSink-5uberstr-PoE2")
-        online_text = (self.root / "풍1 - 5-UBER-STRICT.filter").read_text(encoding="utf-8")
+        self.assertIn("풍1 - NeverSink-5uberstr-PoE2.filter", online_result["written"])
+        self.assertIn("풍2 - NeverSink-5uberstr-PoE2.filter", online_result["written"])
+        online_text = (self.root / "풍1 - NeverSink-5uberstr-PoE2.filter").read_text(encoding="utf-8")
         self.assertIn('CustomAlertSound "풍1-3.mp3" 280', online_text)
         self.assertIn("# source: NeverSink-5uberstr-PoE2", online_text)
 

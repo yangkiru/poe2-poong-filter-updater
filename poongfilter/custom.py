@@ -32,45 +32,62 @@ class ResolvedFilter:
     kind: str
 
 
-def apply_custom_filter(settings: dict, raw: str, pack: str) -> dict:
+def apply_custom_filter(settings: dict, raw: str) -> dict:
     resolved = resolve_filter(raw, settings)
     scanned = scan(
         Path(settings["onlineDir"]),
         [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
         Path(settings["soundDir"]),
     )
-    chosen = pack.strip() or _default_pack(scanned.existing)
-    donor = _sound_donor(chosen, scanned.existing) if chosen else None
-    if donor is None:
+    packs = [item.pack for item in scanned.existing if item.pack]
+    packs = list(dict.fromkeys(packs))
+    if not packs:
         raise ValueError("소리를 가져올 풍필터가 없습니다. 풍1 - 4-VERY-STRICT.filter 같은 파일을 두세요.")
 
-    body, stats = transfer_sounds(resolved.text, donor.text)
-    online = _as_online(resolved)
-    content = _header(chosen, online, stats) + body
-    label = safe_filename(resolved.strictness or resolved.official_name or "custom")
-    output_name = f"{chosen} - {label}.filter"
+    label = safe_filename(resolved.official_name or Path(resolved.source).stem or "custom")
     output_dir = Path(settings["outputDir"])
     output_dir.mkdir(parents=True, exist_ok=True)
-    target = output_dir / output_name
-    write_filter_text(target, content, "\r\n")
-    warnings = []
-    if stats["unmatched"]:
-        warnings.append(
-            f"{output_name}: 기존 사운드 블록 {stats['unmatched']}개는 입력한 필터에서 같은 규칙을 찾지 못했습니다."
+    online = _as_online(resolved)
+    written: list[str] = []
+    warnings: list[str] = []
+    results: list[dict] = []
+    for pack in packs:
+        donor = _sound_donor(pack, scanned.existing)
+        if donor is None:
+            warnings.append(f"{pack}: 소리를 가져올 풍필터가 없습니다.")
+            continue
+        body, stats = transfer_sounds(resolved.text, donor.text)
+        content = _header(pack, online, stats) + body
+        output_name = f"{pack} - {label}.filter"
+        target = output_dir / output_name
+        write_filter_text(target, content, "\r\n")
+        written.append(output_name)
+        if stats["unmatched"]:
+            warnings.append(
+                f"{output_name}: 기존 사운드 블록 {stats['unmatched']}개는 입력한 필터에서 같은 규칙을 찾지 못했습니다."
+            )
+        if stats["applied"] == 0:
+            warnings.append(f"{output_name}: 옮긴 사운드 링크가 없습니다.")
+        results.append(
+            {
+                "outputName": output_name,
+                "outputPath": str(target),
+                "pack": pack,
+                "soundFrom": donor.file_name,
+                "applied": stats["applied"],
+            }
         )
-    if stats["applied"] == 0:
-        warnings.append(f"{output_name}: 옮긴 사운드 링크가 없습니다.")
+    if not written:
+        raise ValueError("소리를 가져올 풍필터가 없습니다. 풍1 - 4-VERY-STRICT.filter 같은 파일을 두세요.")
     return {
-        "outputName": output_name,
-        "outputPath": str(target),
-        "pack": chosen,
-        "soundFrom": donor.file_name,
+        "written": written,
         "officialName": resolved.official_name,
         "strictness": resolved.strictness,
         "version": resolved.version,
         "source": resolved.source,
         "kind": resolved.kind,
-        "applied": stats["applied"],
+        "label": label,
+        "filters": results,
         "warnings": warnings,
     }
 
@@ -191,13 +208,6 @@ def _from_file(path: Path, kind: str) -> ResolvedFilter:
     strictness = fubgun_label_for_name(official) or strictness
     resolved_kind = "online" if kind == "online" or path.parent.name.lower() == "onlinefilters" else "local"
     return ResolvedFilter(text, official, strictness, version, str(path), resolved_kind)
-
-
-def _default_pack(existing) -> str:
-    for item in existing:
-        if item.pack:
-            return item.pack
-    return ""
 
 
 def _as_online(resolved: ResolvedFilter):

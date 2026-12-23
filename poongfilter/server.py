@@ -301,7 +301,6 @@ class Handler(BaseHTTPRequestHandler):
                 payload = apply_custom_filter(
                     settings,
                     str((body or {}).get("filter") or ""),
-                    str((body or {}).get("pack") or ""),
                 )
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})

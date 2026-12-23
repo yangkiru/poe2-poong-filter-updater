@@ -28,6 +28,7 @@ const state = {
   loadAlertShown: false,
   refreshAfterFollow: false,
   confirmRefresh: false,
+  lightsOn: false,
 };
 
 const els = {
@@ -54,10 +55,10 @@ const els = {
   followLinks: document.getElementById("followLinks"),
   versionNotice: document.getElementById("versionNotice"),
   customFilter: document.getElementById("customFilter"),
-  customPack: document.getElementById("customPack"),
   customBrowse: document.getElementById("customBrowse"),
   customApply: document.getElementById("customApply"),
   customResult: document.getElementById("customResult"),
+  tabs: document.querySelector(".tabs"),
 };
 
 function formatWhen(value) {
@@ -93,11 +94,18 @@ function renderFollowLinks() {
     else if (info && info.poongUpdateNeeded) status = "풍필터 업데이트 필요";
     else if (info && info.onlineVersion) status = "최신";
     const missing = status === "받아 두지 않음";
-    return `<a class="${needed ? "needed" : present ? "have" : ""}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" data-missing="${missing ? "1" : "0"}"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
+    const lit = state.lightsOn;
+    const shown = lit ? status : "확인 전";
+    const tone = lit ? (needed ? "needed" : present ? "have" : "") : "";
+    return `<a class="${tone}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" data-missing="${missing ? "1" : "0"}"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(shown)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
   }).join("");
 }
 
 function renderVersionNotice() {
+  if (!state.lightsOn) {
+    els.versionNotice.innerHTML = empty("새로 고침을 누르면 필터 상태를 표시합니다.");
+    return;
+  }
   const versions = state.versions;
   if (!versions) {
     els.versionNotice.innerHTML = empty("필터 페이지에서 버전을 읽는 중입니다.");
@@ -230,16 +238,15 @@ function renderPaths() {
   els.removeStale.checked = !!state.settings.removeStale;
 }
 
-function renderPacks() {
-  const packs = [];
-  for (const item of (state.scan && state.scan.existing) || []) {
-    if (item.pack && !packs.includes(item.pack)) packs.push(item.pack);
+function showTab(name) {
+  for (const tab of els.tabs.querySelectorAll(".tab")) {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", active ? "true" : "false");
   }
-  const current = els.customPack.value;
-  els.customPack.innerHTML = packs.length
-    ? packs.map((pack) => `<option value="${escapeHtml(pack)}">${escapeHtml(pack)}</option>`).join("")
-    : `<option value="">소리 묶음 없음</option>`;
-  if (packs.includes(current)) els.customPack.value = current;
+  for (const panel of document.querySelectorAll(".tab-panel")) {
+    panel.classList.toggle("active", panel.dataset.panel === name);
+  }
 }
 
 function renderScan() {
@@ -247,7 +254,6 @@ function renderScan() {
   renderDates();
   renderVersionNotice();
   renderFollowLinks();
-  renderPacks();
   if (!scan.paths.onlineExists) {
     els.filters.innerHTML = empty("온라인 필터 폴더를 찾지 못했습니다. 경로를 확인하세요.");
   } else if (!scan.filters.length) {
@@ -361,6 +367,7 @@ async function load(showAlert) {
 }
 
 async function refreshFilters(showAlert) {
+  state.lightsOn = true;
   els.refreshBtn.disabled = true;
   els.refreshBtn.textContent = "새로 고침 중";
   try {
@@ -466,7 +473,13 @@ els.refreshBtn.addEventListener("click", () => {
   refreshFilters(true);
 });
 
+els.tabs.addEventListener("click", (event) => {
+  const tab = event.target.closest("[data-tab]");
+  if (tab) showTab(tab.dataset.tab);
+});
+
 els.updateBtn.addEventListener("click", async () => {
+  state.lightsOn = true;
   els.updateBtn.disabled = true;
   els.updateBtn.textContent = "업데이트 중";
   try {
@@ -501,29 +514,29 @@ els.customBrowse.addEventListener("click", () => {
 
 els.customApply.addEventListener("click", async () => {
   els.customApply.disabled = true;
-  els.customApply.textContent = "적용 중";
+  els.customApply.textContent = "복사 중";
   try {
     const data = await api("/api/custom-apply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         filter: els.customFilter.value.trim(),
-        pack: els.customPack.value,
       }),
     });
     state.scan = data.scan;
     renderScan();
     const custom = data.custom;
     const kind = custom.kind === "online" ? "온라인 필터" : "로컬 필터";
+    const cards = (custom.filters || []).map((item) => `<div class="card ok">${escapeHtml(item.outputName)}에 ${escapeHtml(item.pack)} 소리를 붙였습니다.</div><div class="meta">${escapeHtml(kind)} · ${escapeHtml(custom.officialName)} · 소리 ${item.applied}개 · ${escapeHtml(item.soundFrom)}</div>`).join("");
     const warnings = (custom.warnings || []).map((item) => `<div class="warn">${escapeHtml(item)}</div>`).join("");
-    els.customResult.innerHTML = `<div class="card ok">${escapeHtml(custom.outputName)}에 ${escapeHtml(custom.pack)} 소리를 붙였습니다.</div><div class="meta">${escapeHtml(kind)} · ${escapeHtml(custom.officialName)} · 소리 ${custom.applied}개 · ${escapeHtml(custom.soundFrom)}</div>${warnings}`;
-    showDone("커스텀 필터를 만들었습니다", `${custom.outputName} 파일을 저장했습니다. 게임에서 아이템 필터를 새로고침하세요.`);
+    els.customResult.innerHTML = cards + warnings;
+    showDone("커스텀 필터를 만들었습니다", `${(custom.written || []).join(", ")} 파일을 저장했습니다. 게임에서 아이템 필터를 새로고침하세요.`);
   } catch (error) {
     els.customResult.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
     showDone("커스텀 필터를 만들지 못했습니다", error.message);
   } finally {
-    els.customApply.disabled = false;
-    els.customApply.textContent = "소리 적용";
+  els.customApply.disabled = false;
+  els.customApply.textContent = "소리 복사";
   }
 });
 

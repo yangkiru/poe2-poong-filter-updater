@@ -36,65 +36,78 @@
     </div>
   </header>
 
+  <nav class="tabs" role="tablist" aria-label="화면">
+    <button class="tab active" type="button" role="tab" data-tab="subscribe" aria-selected="true">구독</button>
+    <button class="tab" type="button" role="tab" data-tab="folders" aria-selected="false">폴더</button>
+    <button class="tab" type="button" role="tab" data-tab="filters" aria-selected="false">필터</button>
+    <button class="tab" type="button" role="tab" data-tab="custom" aria-selected="false">커스텀</button>
+    <button class="tab" type="button" role="tab" data-tab="result" aria-selected="false">결과</button>
+  </nav>
+
   <main>
-    <section class="panel">
-      <div class="panel-head">
-        <h2>온라인 필터 구독</h2>
-      </div>
-      <p class="hint">계정 팔로우는 카카오게임즈 로그인 뒤에만 됩니다.<br />버튼을 누르면 해당 필터 페이지가 열리니, 로그인한 다음 팔로우를 누르세요.<br />이후 게임에서 그 필터를 한 번 적용해야 온라인 필터가 받아집니다.<br />필터가 업데이트 되었을 때도 게임 안에서 다시 적용해야 로컬 파일이 바뀝니다.<br />받지 않은 필터는 업데이트 필요로 표시하지 않습니다. fubgun-early, fubgun-uber, fubgun-end 파일은 각각 Early Mapping, Uber-Strict Filter, Endgame Mapping을 따릅니다.</p>
-      <div id="versionNotice" class="stack"></div>
-      <div id="followLinks" class="follow-links"></div>
+    <section class="tab-panel active" data-panel="subscribe" role="tabpanel">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>온라인 필터 구독</h2>
+        </div>
+        <p class="hint">계정 팔로우는 카카오게임즈 로그인 뒤에만 됩니다.<br />버튼을 누르면 해당 필터 페이지가 열리니, 로그인한 다음 팔로우를 누르세요.<br />이후 게임에서 그 필터를 한 번 적용해야 온라인 필터가 받아집니다.<br />필터가 업데이트 되었을 때도 게임 안에서 다시 적용해야 로컬 파일이 바뀝니다.<br />받지 않은 필터는 업데이트 필요로 표시하지 않습니다. fubgun-early, fubgun-uber, fubgun-end 파일은 각각 Early Mapping, Uber-Strict Filter, Endgame Mapping을 따릅니다.</p>
+        <div id="versionNotice" class="stack"></div>
+        <div id="followLinks" class="follow-links"></div>
+      </section>
     </section>
 
-    <section class="panel">
-      <div class="panel-head">
-        <h2>폴더</h2>
-        <button id="rebaseBtn" class="ghost" type="button">게임 폴더 기준으로 다시 잡기</button>
-      </div>
-      <p class="hint">처음에는 문서 폴더를 자동으로 찾습니다. 위치가 다르면 직접 고치세요.</p>
-      <div class="paths" id="paths"></div>
-      <div class="options">
-        <label><input id="removeStale" type="checkbox" /> 이 프로그램이 만든 필터 중 온라인에 없는 엄격도만 삭제</label>
-      </div>
+    <section class="tab-panel" data-panel="folders" role="tabpanel">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>폴더</h2>
+          <button id="rebaseBtn" class="ghost" type="button">게임 폴더 기준으로 다시 잡기</button>
+        </div>
+        <p class="hint">처음에는 문서 폴더를 자동으로 찾습니다. 위치가 다르면 직접 고치세요.</p>
+        <div class="paths" id="paths"></div>
+        <div class="options">
+          <label><input id="removeStale" type="checkbox" /> 이 프로그램이 만든 필터 중 온라인에 없는 엄격도만 삭제</label>
+        </div>
+      </section>
     </section>
 
-    <section class="grid">
-      <article class="panel">
-        <h2>온라인 필터</h2>
-        <p class="hint">파일 이름은 달라도, 파일 안의 정식 명칭으로 구분합니다. Early Mapping, Uber-Strict Filter, Endgame Mapping은 각각 fubgun-early, fubgun-uber, fubgun-end로 표시합니다.</p>
-        <div id="filters" class="stack"></div>
-      </article>
-      <article class="panel">
-        <h2>기존 필터</h2>
-        <p class="hint">풍1 - 4-VERY-STRICT.filter, 풍1 - fubgun-early.filter처럼 이미 있는 필터에서 사운드 링크만 읽습니다. 온라인 필터는 받았는데 같은 이름의 로컬 풍필터가 없으면 업데이트가 그 파일을 새로 만듭니다.</p>
-        <div id="packs" class="stack"></div>
-      </article>
+    <section class="tab-panel" data-panel="filters" role="tabpanel">
+      <section class="grid">
+        <article class="panel">
+          <h2>온라인 필터</h2>
+          <p class="hint">파일 이름은 달라도, 파일 안의 정식 명칭으로 구분합니다. Early Mapping, Uber-Strict Filter, Endgame Mapping은 각각 fubgun-early, fubgun-uber, fubgun-end로 표시합니다.</p>
+          <div id="filters" class="stack"></div>
+        </article>
+        <article class="panel">
+          <h2>기존 필터</h2>
+          <p class="hint">풍1 - 4-VERY-STRICT.filter, 풍1 - fubgun-early.filter처럼 이미 있는 필터에서 사운드 링크만 읽습니다. 온라인 필터는 받았는데 같은 이름의 로컬 풍필터가 없으면 업데이트가 그 파일을 새로 만듭니다.</p>
+          <div id="packs" class="stack"></div>
+        </article>
+      </section>
+      <section class="panel">
+        <h2>만들 필터</h2>
+        <div id="planned" class="stack"></div>
+      </section>
     </section>
 
-    <section class="panel">
-      <h2>커스텀 필터</h2>
-      <p class="hint">온라인 필터 이름, 카카오 필터 주소, 받아 둔 온라인 필터 파일, 로컬 필터 경로를 넣을 수 있습니다. 고른 묶음의 풍필터 소리를 그 필터에 붙입니다.</p>
-      <div class="path-row">
-        <label for="customFilter">필터</label>
-        <input id="customFilter" placeholder="Uber-Strict Filter, 필터 주소, 또는 C:\...\내필터.filter" />
-        <button id="customBrowse" class="ghost" type="button">찾아보기</button>
-      </div>
-      <div class="path-row">
-        <label for="customPack">소리 묶음</label>
-        <select id="customPack"></select>
-        <button id="customApply" class="primary" type="button">소리 적용</button>
-      </div>
-      <div id="customResult" class="stack"></div>
+    <section class="tab-panel" data-panel="custom" role="tabpanel">
+      <section class="panel">
+        <h2>커스텀 필터</h2>
+        <p class="hint">온라인 필터 이름, 카카오 필터 주소, 받아 둔 온라인 필터 파일, 로컬 필터 경로를 넣을 수 있습니다. 소리 복사를 누르면 있는 소리 묶음마다 파일을 만듭니다. 예를 들어 filterA를 넣으면 풍1 - filterA, 풍2 - filterA가 함께 생깁니다.</p>
+        <div class="path-row">
+          <label for="customFilter">필터</label>
+          <input id="customFilter" placeholder="filterA, 필터 주소, 또는 C:\...\filterA.filter" />
+          <button id="customBrowse" class="ghost" type="button">찾아보기</button>
+          <button id="customApply" class="primary" type="button">소리 복사</button>
+        </div>
+        <div id="customResult" class="stack"></div>
+      </section>
     </section>
 
-    <section class="panel">
-      <h2>만들 필터</h2>
-      <div id="planned" class="stack"></div>
-    </section>
-
-    <section class="panel">
-      <h2>결과</h2>
-      <div id="result" class="stack"></div>
+    <section class="tab-panel" data-panel="result" role="tabpanel">
+      <section class="panel">
+        <h2>결과</h2>
+        <div id="result" class="stack"></div>
+      </section>
     </section>
   </main>
 
