@@ -224,6 +224,45 @@ class GenerateTests(unittest.TestCase):
         )
         self.assertEqual((official, strictness, version), ("Early Mapping", "fubgun-early", "1.0.1a.2026.351.2"))
 
+    def test_missing_local_poong_filter_is_created_from_online(self) -> None:
+        (self.online / "YP1pMltR").write_text(
+            "#name:Uber-Strict Filter\n#version:1.0.0c\n#filterVersion:1.0.2.2026.356.21\n# TYPE: 5-UBER STRICT\n"
+            "Show # $type->currency $tier->t1\n\tClass Currency\n\tPlayAlertSound 3 300\n"
+            "Show # uber-only\n\tBaseType \"Mirror of Kalandra\"\n\tPlayAlertSound 2 300\n",
+            encoding="utf-8",
+        )
+        (self.root / "풍2 - 4-VERY-STRICT.filter").write_text(
+            EXISTING.format(name="NeverSink-4verystr-PoE2", strictness="4-VERY-STRICT").replace("풍1-", "풍2-"),
+            encoding="utf-8",
+        )
+        scanned = scan(self.online, [self.root], self.root)
+        created = {item["outputName"]: item["officialName"] for item in scanned.planned if item["created"]}
+        self.assertEqual(created["풍1 - fubgun-uber.filter"], "Uber-Strict Filter")
+        self.assertEqual(created["풍2 - fubgun-uber.filter"], "Uber-Strict Filter")
+        self.assertEqual(created["풍2 - 3-STRICT.filter"], "NeverSink-3strict-PoE2")
+        self.assertNotIn("풍1 - 5-UBER-STRICT.filter", created)
+        self.assertNotIn("풍1 - fubgun-end.filter", created)
+
+        result = update(self.online, [self.root], self.root, self.root)
+        self.assertIn("풍1 - fubgun-uber.filter", result.written)
+        self.assertIn("풍2 - fubgun-uber.filter", result.written)
+        text = (self.root / "풍1 - fubgun-uber.filter").read_text(encoding="utf-8")
+        self.assertIn("# source: Uber-Strict Filter", text)
+        self.assertIn("# strictness: fubgun-uber", text)
+        self.assertIn("# filterVersion: 1.0.2.2026.356.21", text)
+        self.assertIn('CustomAlertSound "풍1-3.mp3" 280', text)
+        self.assertIn("uber-only", text)
+        other = (self.root / "풍2 - fubgun-uber.filter").read_text(encoding="utf-8")
+        self.assertIn('CustomAlertSound "풍2-3.mp3" 280', other)
+        self.assertNotIn('CustomAlertSound "풍1-3.mp3" 280', other)
+        again = scan(self.online, [self.root], self.root)
+        self.assertFalse(any(item["created"] for item in again.planned))
+
+    def test_downloaded_filter_without_local_poong_needs_update(self) -> None:
+        missing_local = compare_versions("1.0.2.2026.356.21", "1.0.2.2026.356.21", [])
+        self.assertTrue(missing_local["downloaded"])
+        self.assertTrue(missing_local["poongUpdateNeeded"])
+
 
 if __name__ == "__main__":
     unittest.main()

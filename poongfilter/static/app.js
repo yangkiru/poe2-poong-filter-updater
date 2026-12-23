@@ -261,12 +261,12 @@ function renderScan() {
   const warningHtml = warnings.map((item) => `<div class="warn">${escapeHtml(item)}</div>`).join("");
 
   if (!scan.planned.length) {
-    els.planned.innerHTML = warningHtml + empty("맞는 온라인 필터와 기존 풍필터가 모두 있어야 업데이트합니다.");
+    els.planned.innerHTML = warningHtml + empty("받은 온라인 필터가 있어야 풍필터를 만들거나 업데이트합니다.");
   } else {
     els.planned.innerHTML = warningHtml + scan.planned.map((item) => `
       <div class="card">
         <strong>${escapeHtml(item.outputName)}</strong>
-        <div class="meta">${escapeHtml(item.officialName)} 내용 + 기존 사운드 링크 ${item.links.length}개</div>
+        <div class="meta">${item.created ? "새로 만듦 · " : ""}${escapeHtml(item.officialName)} 내용 + 기존 사운드 링크 ${item.links.length}개</div>
       </div>
     `).join("");
   }

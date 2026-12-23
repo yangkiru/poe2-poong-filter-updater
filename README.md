@@ -20,7 +20,9 @@ Path of Exile 2에서 팔로우한 온라인 필터가 갱신되면, 기존 풍�
 - `풍1 - fubgun-uber.filter`
 - `풍1 - fubgun-end.filter`
 
-파일 이름의 엄격도가 지금 받아 둔 온라인 필터와 같을 때만 업데이트합니다. `NeverSink-6uberplus`를 팔로우하지 않았다면 `풍1 - 6-UBER-PLUS-STRICT.filter`는 건너뜁니다. `fubgun-early`, `fubgun-uber`, `fubgun-end` 파일은 각각 `Early Mapping`, `Uber-Strict Filter`, `Endgame Mapping`과만 맞춥니다.
+파일 이름의 엄격도가 지금 받아 둔 온라인 필터와 같을 때만 기존 파일을 고칩니다. `NeverSink-6uberplus`를 팔로우하지 않았다면 `풍1 - 6-UBER-PLUS-STRICT.filter`는 건너뜁니다. `fubgun-early`, `fubgun-uber`, `fubgun-end` 파일은 각각 `Early Mapping`, `Uber-Strict Filter`, `Endgame Mapping`과만 맞춥니다.
+
+온라인 필터는 받았는데 그 묶음의 로컬 풍필터가 없으면, 풍필터 업데이트가 파일을 새로 만듭니다. 예를 들어 `Uber-Strict Filter`를 받았고 `풍1 - fubgun-uber.filter`가 없으면 `풍1 - fubgun-uber.filter`를 만듭니다. 이미 있는 묶음이 여러 개면 묶음마다 만듭니다. 사운드는 같은 묶음의 기존 풍필터에서 가져옵니다.
 
 기존 필터의 어떤 규칙에 `CustomAlertSound "풍1-3.mp3" 280`이 있으면, 새 온라인 필터에서 같은 규칙을 찾아 그 링크를 그대로 넣습니다. 온라인 필터에 새로 생긴 규칙은 온라인 필터의 원래 알림음을 유지합니다.
 

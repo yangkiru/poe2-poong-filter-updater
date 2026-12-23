@@ -61,13 +61,69 @@ def scan(online_dir: Path, existing_dirs: list[Path], sound_dir: Path | None = N
                 "version": matched.version,
                 "sourceFile": matched.file_name,
                 "existingFile": item.file_name,
+                "soundFrom": item.file_name,
                 "outputName": item.file_name,
                 "links": item.links,
+                "created": False,
             }
         )
+    planned.extend(_missing_local_plans(filters, existing, planned))
     if sound_dir is not None:
         warnings.extend(_missing_sounds(existing, sound_dir, existing_dirs))
     return ScanResult(filters, existing, warnings, skipped, planned)
+
+
+def _missing_local_plans(
+    filters: list[OnlineFilter],
+    existing: list[ExistingFilter],
+    planned: list[dict],
+) -> list[dict]:
+    packs = _packs(existing)
+    covered = {
+        (item["pack"], item["officialName"])
+        for item in planned
+    }
+    created: list[dict] = []
+    for online in filters:
+        label = online.strictness or online.label
+        if not label:
+            continue
+        for pack in packs:
+            if (pack, online.official_name) in covered:
+                continue
+            donor = _sound_donor(pack, existing)
+            created.append(
+                {
+                    "pack": pack,
+                    "officialName": online.official_name,
+                    "strictness": label,
+                    "version": online.version,
+                    "sourceFile": online.file_name,
+                    "existingFile": "",
+                    "soundFrom": donor.file_name if donor else "",
+                    "outputName": f"{pack} - {label}.filter",
+                    "links": donor.links if donor else [],
+                    "created": True,
+                }
+            )
+            covered.add((pack, online.official_name))
+    return created
+
+
+def _packs(existing: list[ExistingFilter]) -> list[str]:
+    packs: list[str] = []
+    for item in existing:
+        if item.pack and item.pack not in packs:
+            packs.append(item.pack)
+    return packs or ["풍1"]
+
+
+def _sound_donor(pack: str, existing: list[ExistingFilter]) -> ExistingFilter | None:
+    same = [item for item in existing if item.pack == pack]
+    pool = same or existing
+    if not pool:
+        return None
+    return max(pool, key=lambda item: (len(item.links), item.mtime, item.file_name))
 
 
 def _fubgun_key(official_name: str, label: str) -> str:
@@ -111,7 +167,7 @@ def update(
     if not scanned.filters:
         warnings.append("적용할 온라인 필터가 없습니다. 게임을 한 번 실행해 필터를 받은 뒤 다시 시도하세요.")
     if not scanned.existing:
-        warnings.append("사운드 링크가 있는 기존 필터가 없습니다.")
+        warnings.append("사운드 링크가 있는 기존 필터가 없어, 받은 온라인 필터로 풍필터를 새로 만듭니다.")
     if not scanned.planned:
         return UpdateResult([], [], [], [], _unique(warnings), scanned.planned)
 
@@ -121,22 +177,23 @@ def update(
     unchanged: list[str] = []
     produced: list[str] = []
     by_name = {item.file_name: item for item in scanned.existing}
+    by_source = {item.file_name: item for item in scanned.filters}
 
     for plan in scanned.planned:
-        item = by_name[plan["existingFile"]]
-        online = match_online(item, scanned.filters)
+        online = by_source.get(plan["sourceFile"])
         if online is None:
             continue
-        name = item.file_name
+        donor = by_name.get(plan.get("soundFrom") or plan.get("existingFile") or "")
+        name = plan["outputName"]
         produced.append(name)
-        body, stats = transfer_sounds(online.text, item.text)
+        body, stats = transfer_sounds(online.text, donor.text if donor else online.text)
         if stats["unmatched"]:
             warnings.append(
                 f"{name}: 기존 사운드 블록 {stats['unmatched']}개는 새 온라인 필터에서 같은 규칙을 찾지 못했습니다."
             )
         if stats["applied"] == 0:
             warnings.append(f"{name}: 옮긴 사운드 링크가 없습니다.")
-        content = _header(item, online, stats) + body
+        content = _header(plan["pack"], online, stats) + body
         target = output_dir / name
         if target.is_file():
             try:
@@ -176,11 +233,11 @@ def _missing_sounds(existing: list[ExistingFilter], sound_dir: Path, extra_dirs:
     return warnings
 
 
-def _header(item: ExistingFilter, online: OnlineFilter, stats: dict) -> str:
+def _header(pack: str, online: OnlineFilter, stats: dict) -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
         f"# {OUTPUT_MARK}",
-        f"# pack: {item.pack}",
+        f"# pack: {pack}",
         f"# source: {online.official_name}",
         f"# strictness: {online.strictness}",
         f"# filterVersion: {online.version or '-'}",
