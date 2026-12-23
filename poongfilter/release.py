@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -36,6 +38,9 @@ ALLOWED_HOSTS = {
     "raw.githubusercontent.com",
 }
 AUTHOR_LINK_PREFIX = "게시글 링크:"
+RELEASE_PAGE = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
+_CACHE_LOCK = threading.Lock()
+_CACHE: dict = {"at": 0.0, "release": None, "link": ""}
 
 
 def version_key(value: str) -> tuple[int, ...]:
@@ -78,6 +83,15 @@ def fetch_author_link() -> str:
 
 
 def fetch_latest_release() -> dict:
+    try:
+        return _fetch_release_api()
+    except urllib.error.HTTPError as exc:
+        if exc.code not in {403, 429}:
+            raise
+        return _fetch_release_page()
+
+
+def _fetch_release_api() -> dict:
     payload = json.loads(_read_text(RELEASE_API, limit=1_000_000))
     if not isinstance(payload, dict):
         raise ValueError("릴리즈 정보를 읽지 못했습니다.")
@@ -110,11 +124,21 @@ def fetch_latest_release() -> dict:
 def package_state() -> dict:
     release = None
     error = ""
+    author_link = ""
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        cached = _CACHE["release"] if now - float(_CACHE["at"]) < 60 else None
+        cached_link = str(_CACHE["link"] or "")
     try:
-        release = fetch_latest_release()
+        release = cached or fetch_latest_release()
     except (OSError, ValueError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         error = f"최신 릴리즈를 확인하지 못했습니다: {exc}"
-    author_link = fetch_author_link()
+    author_link = cached_link if cached else fetch_author_link()
+    if release and not error:
+        with _CACHE_LOCK:
+            _CACHE["at"] = now
+            _CACHE["release"] = release
+            _CACHE["link"] = author_link
     installed = read_installed()
     assets = {item["name"]: item for item in (release or {}).get("assets") or []}
     latest = (release or {}).get("tag") or ""
@@ -321,6 +345,36 @@ def _download(asset: dict, dest: Path, progress, start: int, end: int, label: st
         actual = hashlib.sha256(dest.read_bytes()).hexdigest()
         if actual != digest.split(":", 1)[1]:
             raise ValueError(f"{asset.get('name')} 확인값이 릴리즈와 다릅니다.")
+
+
+def _fetch_release_page() -> dict:
+    request = urllib.request.Request(RELEASE_PAGE, headers={"User-Agent": "PoongFilterUpdater"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        final = response.geturl()
+    _assert_url(final)
+    tag = final.rstrip("/").split("/")[-1]
+    if not tag or tag == "latest":
+        raise ValueError("최신 릴리즈 이름을 읽지 못했습니다.")
+    assets = []
+    for name in (EXE_NAME, SOUNDS_NAME, FILTERS_NAME):
+        url = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/download/{tag}/{name}"
+        size = _asset_size(url)
+        if size is None:
+            continue
+        assets.append({"name": name, "url": url, "size": size, "digest": ""})
+    return {"tag": tag, "name": tag, "publishedAt": "", "assets": assets, "htmlUrl": final}
+
+
+def _asset_size(url: str) -> int | None:
+    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "PoongFilterUpdater"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            _assert_url(response.geturl())
+            return int(response.headers.get("Content-Length") or 0)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
 
 
 def _read_text(url: str, limit: int) -> str:
