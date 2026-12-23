@@ -340,6 +340,7 @@ async function saveAndScan() {
 }
 
 async function load(showAlert) {
+  if (showAlert) state.lightsOn = true;
   renderFollowLinks();
   els.result.innerHTML = empty("폴더를 검사하는 중입니다.");
   try {
