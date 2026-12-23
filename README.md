@@ -6,7 +6,7 @@ Path of Exile 2에서 팔로우한 온라인 필터가 갱신되면, 기존 풍�
 
 ## 준비
 
-1. 프로그램의 구독 버튼으로 필터 페이지를 연 뒤, 카카오게임즈에 로그인해 팔로우합니다. 프로그램이 계정에 대신 팔로우하지는 않습니다. 예: `NeverSink-3strict-PoE2`, `NeverSink-4verystr-PoE2`, `Endgame Mapping`
+1. 프로그램의 구독 버튼으로 필터 페이지를 연 뒤, 카카오게임즈에 로그인해 팔로우합니다. 프로그램이 계정에 대신 팔로우하지는 않습니다. 예: `NeverSink-3strict-PoE2`, `NeverSink-4verystr-PoE2`, `Early Mapping`, `Uber-Strict Filter`, `Endgame Mapping`
 2. 게임에서 그 필터를 한 번 적용해야 온라인 필터가 받아집니다. 필터가 업데이트되면 게임 안에서 다시 적용해야 로컬 파일이 바뀝니다. 화면은 각 필터의 `filterVersion`을 비교합니다. `version: 1.0.0c` 같은 게임 버전은 비교에 쓰지 않습니다. 아직 받지 않은 필터는 업데이트 필요로 표시하지 않습니다.
 3. 사운드 링크가 들어 있는 기존 필터를 게임 폴더에 둡니다.
 
@@ -16,9 +16,11 @@ Path of Exile 2에서 팔로우한 온라인 필터가 갱신되면, 기존 풍�
 - `풍1 - 4-VERY-STRICT.filter`
 - `풍1 - 5-UBER-STRICT.filter`
 - `풍2 - 4-VERY-STRICT.filter`
+- `풍1 - fubgun-early.filter`
+- `풍1 - fubgun-uber.filter`
 - `풍1 - fubgun-end.filter`
 
-파일 이름의 엄격도가 지금 받아 둔 온라인 필터와 같을 때만 업데이트합니다. `NeverSink-6uberplus`를 팔로우하지 않았다면 `풍1 - 6-UBER-PLUS-STRICT.filter`는 건너뜁니다. `fubgun-end` 파일은 `Endgame Mapping` 온라인 필터와만 맞춥니다.
+파일 이름의 엄격도가 지금 받아 둔 온라인 필터와 같을 때만 업데이트합니다. `NeverSink-6uberplus`를 팔로우하지 않았다면 `풍1 - 6-UBER-PLUS-STRICT.filter`는 건너뜁니다. `fubgun-early`, `fubgun-uber`, `fubgun-end` 파일은 각각 `Early Mapping`, `Uber-Strict Filter`, `Endgame Mapping`과만 맞춥니다.
 
 기존 필터의 어떤 규칙에 `CustomAlertSound "풍1-3.mp3" 280`이 있으면, 새 온라인 필터에서 같은 규칙을 찾아 그 링크를 그대로 넣습니다. 온라인 필터에 새로 생긴 규칙은 온라인 필터의 원래 알림음을 유지합니다.
 

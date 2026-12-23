@@ -14,9 +14,12 @@ VERSION_RE = re.compile(r"^#?\s*VERSION\s*:\s*(.+?)\s*$")
 CLIENT_VERSION_RE = re.compile(r"^#?\s*version\s*:\s*(.+?)\s*$")
 FILTER_VERSION_RE = re.compile(r"^#?\s*filterVersion\s*:\s*(.+?)\s*$", re.IGNORECASE)
 GAME_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+[A-Za-z]$")
-FUBGUN_LABEL = "fubgun-end"
-FUBGUN_LABELS = {"fubgun-end", "fubgub-end"}
-FUBGUN_OFFICIAL = "Endgame Mapping"
+FUBGUN_FILTERS = (
+    ("Early Mapping", "fubgun-early"),
+    ("Uber-Strict Filter", "fubgun-uber"),
+    ("Endgame Mapping", "fubgun-end"),
+)
+FUBGUN_LABEL_BY_NAME = {name.lower(): label for name, label in FUBGUN_FILTERS}
 OFFICIAL_RE = re.compile(r"\b([A-Za-z0-9][A-Za-z0-9._-]*-PoE2)\b")
 STRICTNESS_IN_TYPE = re.compile(r"\b(\d+\s*-\s*[A-Z0-9-]+)\b")
 
@@ -102,8 +105,9 @@ def parse_header(text: str) -> tuple[str, str, str]:
         version = header_version
     if not version and client_version and not GAME_VERSION_RE.match(client_version):
         version = client_version
-    if is_fubgun_name(official):
-        strictness = FUBGUN_LABEL
+    fubgun_label = fubgun_label_for_name(official)
+    if fubgun_label:
+        strictness = fubgun_label
     elif not strictness and official:
         strictness = strictness_from_name(official)
     if not strictness:
@@ -111,12 +115,17 @@ def parse_header(text: str) -> tuple[str, str, str]:
     return official, strictness, version
 
 
+def fubgun_label_for_name(name: str) -> str:
+    return FUBGUN_LABEL_BY_NAME.get(name.strip().lower(), "")
+
+
 def is_fubgun_name(name: str) -> bool:
-    return name.strip().lower() == FUBGUN_OFFICIAL.lower()
+    return bool(fubgun_label_for_name(name))
 
 
-def is_fubgun_label(label: str) -> bool:
-    return label.strip().lower() in FUBGUN_LABELS
+def canonical_fubgun_label(label: str) -> str:
+    lowered = label.strip().lower().replace("fubgub-", "fubgun-")
+    return lowered if lowered in {item[1] for item in FUBGUN_FILTERS} else ""
 
 
 def _clean_strictness(value: str) -> str:

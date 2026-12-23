@@ -17,6 +17,8 @@ TRACKED_FILTERS = (
     ("nN3jOauR", "NeverSink-4verystr-PoE2", "4-VERY-STRICT"),
     ("A2Oe47SM", "NeverSink-5uberstr-PoE2", "5-UBER-STRICT"),
     ("4pQrzmUJ", "NeverSink-6uberplu-poe2", "6-UBER-PLUS-STRICT"),
+    ("rXevKLIX", "Early Mapping", "fubgun-early"),
+    ("YP1pMltR", "Uber-Strict Filter", "fubgun-uber"),
     ("vpoRlpHJ", "Endgame Mapping", "fubgun-end"),
 )
 NEVERSINK_FILTERS = TRACKED_FILTERS
@@ -52,7 +54,7 @@ def fetch_page_version(filter_id: str) -> dict:
 
 
 def fetch_page_versions() -> dict[str, dict]:
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=10) as pool:
         fetched = list(pool.map(lambda item: (item[0], fetch_page_version(item[0])), TRACKED_FILTERS))
     return dict(fetched)
 

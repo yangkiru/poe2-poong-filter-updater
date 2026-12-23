@@ -189,6 +189,41 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(planned["풍1 - 4-VERY-STRICT.filter"], "NeverSink-4verystr-PoE2")
         self.assertNotEqual(planned["풍1 - fubgun-end.filter"], "NeverSink-4verystr-PoE2")
 
+    def test_fubgun_early_and_uber_do_not_use_neversink_strictness(self) -> None:
+        (self.online / "rXevKLIX").write_text(
+            "#name:Early Mapping\n#version:1.0.0c\n#filterVersion:1.0.1a.2026.351.2\n# TYPE: 2-SEMI-STRICT\n"
+            "Show # early\n\tBaseType \"Mirror of Kalandra\"\n\tPlayAlertSound 2 300\n",
+            encoding="utf-8",
+        )
+        (self.online / "YP1pMltR").write_text(
+            "#name:Uber-Strict Filter\n#version:1.0.0c\n#filterVersion:1.0.2.2026.356.21\n# TYPE: 5-UBER STRICT\n"
+            "Show # uber\n\tBaseType \"Mirror of Kalandra\"\n\tPlayAlertSound 2 300\n",
+            encoding="utf-8",
+        )
+        write_online(self.online, "semi", "NeverSink-2semistr-PoE2", "2-SEMI-STRICT")
+        (self.root / "풍1 - 2-SEMI-STRICT.filter").write_text(
+            EXISTING.format(name="NeverSink-2semistr-PoE2", strictness="2-SEMI-STRICT"),
+            encoding="utf-8",
+        )
+        (self.root / "풍1 - fubgun-early.filter").write_text(
+            EXISTING.format(name="Early Mapping", strictness="2-SEMI-STRICT"),
+            encoding="utf-8",
+        )
+        (self.root / "풍1 - fubgun-uber.filter").write_text(
+            EXISTING.format(name="Uber-Strict Filter", strictness="5-UBER STRICT"),
+            encoding="utf-8",
+        )
+        result = scan(self.online, [self.root], self.root)
+        planned = {item["existingFile"]: item["officialName"] for item in result.planned}
+        self.assertEqual(planned["풍1 - fubgun-early.filter"], "Early Mapping")
+        self.assertEqual(planned["풍1 - fubgun-uber.filter"], "Uber-Strict Filter")
+        self.assertEqual(planned["풍1 - 2-SEMI-STRICT.filter"], "NeverSink-2semistr-PoE2")
+        self.assertEqual(planned["풍1 - 5-UBER-STRICT.filter"], "NeverSink-5uberstr-PoE2")
+        official, strictness, version = parse_header(
+            "#name:Early Mapping\n#version:1.0.0c\n#filterVersion:1.0.1a.2026.351.2\n# TYPE: 2-SEMI-STRICT\nShow\n"
+        )
+        self.assertEqual((official, strictness, version), ("Early Mapping", "fubgun-early", "1.0.1a.2026.351.2"))
+
 
 if __name__ == "__main__":
     unittest.main()

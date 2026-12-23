@@ -6,6 +6,8 @@ const TRACKED = [
   ["NeverSink-4verystr-PoE2", "4-VERY-STRICT", "https://poe2.kakaogames.com/item-filter/nN3jOauR"],
   ["NeverSink-5uberstr-PoE2", "5-UBER-STRICT", "https://poe2.kakaogames.com/item-filter/A2Oe47SM"],
   ["NeverSink-6uberplu-poe2", "6-UBER-PLUS-STRICT", "https://poe2.kakaogames.com/item-filter/4pQrzmUJ"],
+  ["Early Mapping", "fubgun-early", "https://poe2.kakaogames.com/item-filter/rXevKLIX"],
+  ["Uber-Strict Filter", "fubgun-uber", "https://poe2.kakaogames.com/item-filter/YP1pMltR"],
   ["Endgame Mapping", "fubgun-end", "https://poe2.kakaogames.com/item-filter/vpoRlpHJ"],
 ];
 
