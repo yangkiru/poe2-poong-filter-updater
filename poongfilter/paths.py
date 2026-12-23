@@ -110,8 +110,8 @@ def load_settings() -> dict:
         "onlineDir": data.get("onlineDir") or defaults["onlineDir"],
         "soundDir": data.get("soundDir") or defaults["soundDir"],
         "outputDir": data.get("outputDir") or defaults["outputDir"],
-        "autoUpdateOnLaunch": bool(data.get("autoUpdateOnLaunch", False)),
-        "watchOnlineFilters": bool(data.get("watchOnlineFilters", False)),
+        "autoUpdateOnLaunch": False,
+        "watchOnlineFilters": False,
         "removeStale": bool(data.get("removeStale", True)),
         "volumeFallback": int(data.get("volumeFallback", 300)),
     }
@@ -123,9 +123,10 @@ def save_settings(data: dict) -> dict:
     for key in ("gameDir", "onlineDir", "soundDir", "outputDir"):
         if key in data and isinstance(data[key], str):
             current[key] = data[key].strip()
-    for key in ("autoUpdateOnLaunch", "watchOnlineFilters", "removeStale"):
-        if key in data:
-            current[key] = bool(data[key])
+    if "removeStale" in data:
+        current["removeStale"] = bool(data["removeStale"])
+    current["autoUpdateOnLaunch"] = False
+    current["watchOnlineFilters"] = False
     if "volumeFallback" in data:
         try:
             current["volumeFallback"] = max(0, min(300, int(data["volumeFallback"])))

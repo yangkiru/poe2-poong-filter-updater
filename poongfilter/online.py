@@ -10,9 +10,13 @@ from .textio import read_filter_text
 
 NAME_RE = re.compile(r"^#\s*name\s*:\s*(.+?)\s*$", re.IGNORECASE)
 TYPE_RE = re.compile(r"^#\s*TYPE\s*:\s*(.+?)\s*$", re.IGNORECASE)
-VERSION_RE = re.compile(r"^#?\s*VERSION\s*:\s*(.+?)\s*$", re.IGNORECASE)
+VERSION_RE = re.compile(r"^#?\s*VERSION\s*:\s*(.+?)\s*$")
+CLIENT_VERSION_RE = re.compile(r"^#?\s*version\s*:\s*(.+?)\s*$")
 FILTER_VERSION_RE = re.compile(r"^#?\s*filterVersion\s*:\s*(.+?)\s*$", re.IGNORECASE)
 GAME_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+[A-Za-z]$")
+FUBGUN_LABEL = "fubgun-end"
+FUBGUN_LABELS = {"fubgun-end", "fubgub-end"}
+FUBGUN_OFFICIAL = "Endgame Mapping"
 OFFICIAL_RE = re.compile(r"\b([A-Za-z0-9][A-Za-z0-9._-]*-PoE2)\b")
 STRICTNESS_IN_TYPE = re.compile(r"\b(\d+\s*-\s*[A-Z0-9-]+)\b")
 
@@ -65,7 +69,8 @@ def parse_header(text: str) -> tuple[str, str, str]:
     official = ""
     strictness = ""
     version = ""
-    fallback_version = ""
+    header_version = ""
+    client_version = ""
     for index, line in enumerate(text.splitlines()):
         stripped = line.strip().lstrip("\ufeff")
         match = FILTER_VERSION_RE.match(stripped)
@@ -77,12 +82,14 @@ def parse_header(text: str) -> tuple[str, str, str]:
             match = NAME_RE.match(stripped)
             if match:
                 official = match.group(1).strip().strip('"')
-        if not fallback_version:
+        if not header_version:
             match = VERSION_RE.match(stripped)
             if match:
-                candidate = match.group(1).strip()
-                if candidate and not GAME_VERSION_RE.match(candidate):
-                    fallback_version = candidate
+                header_version = match.group(1).strip()
+        if not client_version:
+            match = CLIENT_VERSION_RE.match(stripped)
+            if match:
+                client_version = match.group(1).strip()
         if not strictness:
             match = TYPE_RE.match(stripped)
             if match:
@@ -91,13 +98,25 @@ def parse_header(text: str) -> tuple[str, str, str]:
             match = OFFICIAL_RE.search(stripped)
             if match and "version" not in stripped.lower():
                 official = match.group(1)
-    if not version:
-        version = fallback_version
-    if not strictness and official:
+    if not version and header_version and header_version != client_version:
+        version = header_version
+    if not version and client_version and not GAME_VERSION_RE.match(client_version):
+        version = client_version
+    if is_fubgun_name(official):
+        strictness = FUBGUN_LABEL
+    elif not strictness and official:
         strictness = strictness_from_name(official)
     if not strictness:
         strictness = official or "filter"
     return official, strictness, version
+
+
+def is_fubgun_name(name: str) -> bool:
+    return name.strip().lower() == FUBGUN_OFFICIAL.lower()
+
+
+def is_fubgun_label(label: str) -> bool:
+    return label.strip().lower() in FUBGUN_LABELS
 
 
 def _clean_strictness(value: str) -> str:

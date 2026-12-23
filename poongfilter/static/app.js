@@ -1,4 +1,4 @@
-const NEVER_SINK = [
+const TRACKED = [
   ["NeverSink-0toosoft-PoE2", "0-SOFT", "https://poe2.kakaogames.com/item-filter/LnlDQocB"],
   ["NeverSink-1regular-PoE2", "1-REGULAR", "https://poe2.kakaogames.com/item-filter/2gQ1Mofj"],
   ["NeverSink-2semistr-PoE2", "2-SEMI-STRICT", "https://poe2.kakaogames.com/item-filter/ER174xSj"],
@@ -6,6 +6,7 @@ const NEVER_SINK = [
   ["NeverSink-4verystr-PoE2", "4-VERY-STRICT", "https://poe2.kakaogames.com/item-filter/nN3jOauR"],
   ["NeverSink-5uberstr-PoE2", "5-UBER-STRICT", "https://poe2.kakaogames.com/item-filter/A2Oe47SM"],
   ["NeverSink-6uberplu-poe2", "6-UBER-PLUS-STRICT", "https://poe2.kakaogames.com/item-filter/4pQrzmUJ"],
+  ["Endgame Mapping", "fubgun-end", "https://poe2.kakaogames.com/item-filter/vpoRlpHJ"],
 ];
 
 const PATHS = [
@@ -21,7 +22,7 @@ const state = {
   versions: null,
   browseKey: null,
   browsePath: "",
-  seenUpdate: null,
+  loadAlertShown: false,
 };
 
 const els = {
@@ -32,8 +33,6 @@ const els = {
   result: document.getElementById("result"),
   updateBtn: document.getElementById("updateBtn"),
   rebaseBtn: document.getElementById("rebaseBtn"),
-  autoLaunch: document.getElementById("autoLaunch"),
-  watch: document.getElementById("watch"),
   removeStale: document.getElementById("removeStale"),
   browser: document.getElementById("browser"),
   browserPath: document.getElementById("browserPath"),
@@ -68,19 +67,20 @@ function renderFollowLinks() {
   const remote = state.versions && state.versions.filters;
   const byName = new Map((remote || []).map((item) => [item.officialName, item]));
   const have = new Set(((state.scan && state.scan.filters) || []).map((item) => item.officialName));
-  els.followLinks.innerHTML = NEVER_SINK.map(([name, label, url]) => {
+  els.followLinks.innerHTML = TRACKED.map(([name, label, url]) => {
     const info = byName.get(name);
-    const present = have.has(name);
+    const present = have.has(name) || !!(info && info.localOnlineVersion);
     const needed = info && (info.neverSinkUpdateNeeded || info.poongUpdateNeeded);
     const online = info ? (info.onlineVersion || (info.error ? "확인 실패" : "확인 중")) : "확인 중";
     const localOnline = info ? (info.localOnlineVersion || "없음") : "확인 중";
     const localPoong = info ? localPoongLabel(info.localPoongVersions) : "확인 중";
-    let status = present ? "받아 둠" : "팔로우 페이지";
+    let status = present ? "받아 둠" : "받아 두지 않음";
     if (info && info.error) status = "버전 확인 실패";
-    else if (info && info.neverSinkUpdateNeeded) status = "네버싱크 업데이트 필요";
+    else if (info && !info.localOnlineVersion) status = "받아 두지 않음";
+    else if (info && info.neverSinkUpdateNeeded) status = "온라인 필터 업데이트 필요";
     else if (info && info.poongUpdateNeeded) status = "풍필터 업데이트 필요";
     else if (info && info.onlineVersion) status = "최신";
-    return `<a class="${needed ? "needed" : present ? "have" : ""}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 네버싱크 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
+    return `<a class="${needed ? "needed" : present ? "have" : ""}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
   }).join("");
 }
 
@@ -91,28 +91,62 @@ function renderVersionNotice() {
     return;
   }
   const lines = [];
+  const downloaded = versions.filters.filter((item) => item.localOnlineVersion);
   if (versions.filters.some((item) => item.error)) {
     lines.push(`<div class="warn">일부 필터 페이지의 버전을 읽지 못했습니다.</div>`);
   }
-  if (versions.neverSinkUpdateNeeded) {
-    lines.push(`<div class="warn">네버싱크 필터 업데이트가 필요합니다. 게임 안 에서 네버싱크 필터를 다시 적용하세요.</div>`);
+  if (!downloaded.length) {
+    lines.push(`<div class="warn">받은 온라인 필터가 없습니다. 팔로우한 뒤 게임에서 필터를 한 번 적용하세요.</div>`);
+  } else if (versions.neverSinkUpdateNeeded) {
+    lines.push(`<div class="warn">받아 둔 온라인 필터 업데이트가 필요합니다. 게임 안에서 해당 필터를 다시 적용하세요.</div>`);
   } else if (!versions.filters.some((item) => item.error)) {
-    lines.push(`<div class="card ok">받아 둔 네버싱크 필터는 페이지 버전과 같습니다.</div>`);
+    lines.push(`<div class="card ok">받아 둔 온라인 필터는 페이지 버전과 같습니다.</div>`);
   }
   if (versions.poongUpdateNeeded) {
-    lines.push(`<div class="warn">풍필터 업데이트가 필요합니다. 네버싱크 필터를 게임에서 적용한 뒤 풍필터 업데이트를 누르세요.</div>`);
-  } else if (!versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded) {
-    lines.push(`<div class="card ok">풍필터도 페이지 버전과 같습니다.</div>`);
+    lines.push(`<div class="warn">풍필터 업데이트가 필요합니다. 온라인 필터를 게임에서 적용한 뒤 풍필터 업데이트를 누르세요.</div>`);
+  } else if (downloaded.length && !versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded) {
+    lines.push(`<div class="card ok">받아 둔 필터의 풍필터도 페이지 버전과 같습니다.</div>`);
   }
   els.versionNotice.innerHTML = lines.join("");
 }
 
-async function refreshVersions() {
+function loadAlert() {
+  const versions = state.versions;
+  const scan = state.scan;
+  if (!scan || !scan.filters.length) {
+    return ["온라인 필터를 받지 않았습니다", "팔로우한 뒤 게임에서 필터를 한 번 적용하고 페이지를 새로고침하세요."];
+  }
+  if (!versions) {
+    return ["버전을 확인하지 못했습니다", "필터 페이지 버전을 읽지 못했습니다. 잠시 뒤 새로고침하세요."];
+  }
+  if (versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded && !versions.poongUpdateNeeded) {
+    return ["일부 버전을 확인하지 못했습니다", "필터 페이지를 읽지 못한 항목이 있습니다. 받은 필터 상태는 화면에서 확인하세요."];
+  }
+  if (versions.neverSinkUpdateNeeded && versions.poongUpdateNeeded) {
+    return ["업데이트가 필요합니다", "온라인 필터를 게임에서 다시 적용한 뒤, 풍필터 업데이트를 누르세요."];
+  }
+  if (versions.neverSinkUpdateNeeded) {
+    return ["온라인 필터 업데이트가 필요합니다", "게임 안에서 해당 필터를 다시 적용하세요."];
+  }
+  if (versions.poongUpdateNeeded) {
+    return ["풍필터 업데이트가 필요합니다", "온라인 필터는 최신입니다. 풍필터 업데이트를 누르세요."];
+  }
+  return ["확인했습니다", "받아 둔 온라인 필터와 풍필터는 페이지 버전과 같습니다."];
+}
+
+function showLoadAlert() {
+  if (state.loadAlertShown) return;
+  state.loadAlertShown = true;
+  const [title, body] = loadAlert();
+  showDone(title, body);
+}
+
+async function refreshVersions(showAlert) {
   try {
     state.versions = await api("/api/versions");
   } catch (error) {
     state.versions = {
-      filters: NEVER_SINK.map(([name, label, url]) => ({
+      filters: TRACKED.map(([name, label, url]) => ({
         officialName: name,
         label,
         url,
@@ -123,12 +157,14 @@ async function refreshVersions() {
         neverSinkUpdateNeeded: false,
         poongUpdateNeeded: false,
       })),
+      downloadedCount: 0,
       neverSinkUpdateNeeded: false,
       poongUpdateNeeded: false,
     };
   }
   renderVersionNotice();
   renderFollowLinks();
+  if (showAlert) showLoadAlert();
 }
 
 function renderDates() {
@@ -147,9 +183,6 @@ function alertIfComplete(update) {
   if (!update) return;
   const saved = (update.written || []).length + (update.unchanged || []).length;
   if (!saved) return;
-  const key = JSON.stringify(update);
-  if (sessionStorage.getItem("poongDone") === key) return;
-  sessionStorage.setItem("poongDone", key);
   showDone("업데이트가 완료되었습니다", `${saved}개 필터를 확인했습니다. 게임에서 아이템 필터를 새로고침하세요.`);
 }
 
@@ -181,8 +214,6 @@ function renderPaths() {
       <button class="ghost" type="button" data-open="${key}">폴더 열기</button>
     </div>
   `).join("");
-  els.autoLaunch.checked = !!state.settings.autoUpdateOnLaunch;
-  els.watch.checked = !!state.settings.watchOnlineFilters;
   els.removeStale.checked = !!state.settings.removeStale;
 }
 
@@ -194,7 +225,7 @@ function renderScan() {
   if (!scan.paths.onlineExists) {
     els.filters.innerHTML = empty("온라인 필터 폴더를 찾지 못했습니다. 경로를 확인하세요.");
   } else if (!scan.filters.length) {
-    els.filters.innerHTML = empty("온라인 필터가 없습니다. 팔로우한 뒤 게임에서 네버싱크 필터를 한 번 적용하고 다시 검사하세요.");
+    els.filters.innerHTML = empty("온라인 필터가 없습니다. 팔로우한 뒤 게임에서 필터를 한 번 적용하고 다시 검사하세요.");
   } else {
     els.filters.innerHTML = scan.filters.map((item) => `
       <div class="card">
@@ -259,8 +290,6 @@ function collectSettings() {
     const input = document.getElementById(key);
     if (input) next[key] = input.value.trim();
   }
-  next.autoUpdateOnLaunch = els.autoLaunch.checked;
-  next.watchOnlineFilters = els.watch.checked;
   next.removeStale = els.removeStale.checked;
   return next;
 }
@@ -287,9 +316,8 @@ async function load() {
     state.scan = data.scan;
     renderPaths();
     renderScan();
-    refreshVersions();
     renderResult(data.lastUpdate);
-    state.seenUpdate = data.lastUpdate ? JSON.stringify(data.lastUpdate) : "";
+    await refreshVersions(true);
     if (data.lastError) {
       els.result.innerHTML = `<div class="warn">${escapeHtml(data.lastError)}</div>` + els.result.innerHTML;
     }
@@ -298,6 +326,10 @@ async function load() {
     els.poongDate.textContent = "확인 실패";
     renderFollowLinks();
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
+    if (!state.loadAlertShown) {
+      state.loadAlertShown = true;
+      showDone("확인하지 못했습니다", error.message);
+    }
   }
 }
 
@@ -342,13 +374,11 @@ els.paths.addEventListener("change", () => {
   });
 });
 
-for (const box of [els.autoLaunch, els.watch, els.removeStale]) {
-  box.addEventListener("change", () => {
-    saveAndScan().catch((error) => {
-      els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
-    });
+els.removeStale.addEventListener("change", () => {
+  saveAndScan().catch((error) => {
+    els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
   });
-}
+});
 
 els.rebaseBtn.addEventListener("click", async () => {
   const game = document.getElementById("gameDir").value.trim();
@@ -362,7 +392,7 @@ els.rebaseBtn.addEventListener("click", async () => {
     state.scan = data.scan;
     renderPaths();
     renderScan();
-    refreshVersions();
+    refreshVersions(false);
   } catch (error) {
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
   }
@@ -380,9 +410,8 @@ els.updateBtn.addEventListener("click", async () => {
     });
     state.scan = data.scan;
     renderScan();
-    refreshVersions();
+    refreshVersions(false);
     renderResult(data.update);
-    state.seenUpdate = JSON.stringify(data.update);
     const saved = (data.update.written || []).length + (data.update.unchanged || []).length;
     if (saved) {
       alertIfComplete(data.update);
@@ -419,19 +448,3 @@ els.browserUse.addEventListener("click", async () => {
 });
 
 load();
-setInterval(async () => {
-  if (!state.settings || !state.settings.watchOnlineFilters) return;
-  try {
-    const data = await api("/api/state");
-    state.scan = data.scan;
-    renderScan();
-    if (data.lastUpdate) {
-      const key = JSON.stringify(data.lastUpdate);
-      renderResult(data.lastUpdate);
-      if (state.seenUpdate !== null && key !== state.seenUpdate) alertIfComplete(data.lastUpdate);
-      state.seenUpdate = key;
-    }
-  } catch (_error) {
-    /* 감시 중 일시 오류는 다음 주기에 다시 본다 */
-  }
-}, 4000);

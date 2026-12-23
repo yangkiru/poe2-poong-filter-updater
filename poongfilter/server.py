@@ -8,7 +8,6 @@ import os
 import string
 import subprocess
 import threading
-import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .generate import scan, update
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
-from .remote import NEVERSINK_FILTERS, compare_versions, fetch_page_versions, page_url
+from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url
 
 STATIC_DIR = static_dir()
 MAX_BODY = 64_000
@@ -29,44 +28,9 @@ class AppState:
         self.last_scan: dict | None = None
         self.last_update: dict | None = None
         self.last_error = ""
-        self.watch_stamp = ""
-        self.stop = threading.Event()
 
 
 STATE = AppState()
-
-
-def snapshot_watch(settings: dict) -> str:
-    online = Path(settings["onlineDir"])
-    sound = Path(settings["soundDir"])
-    parts: list[str] = []
-    for folder in (online, sound):
-        if not folder.is_dir():
-            parts.append(f"{folder}:missing")
-            continue
-        try:
-            entries = list(folder.iterdir())
-        except OSError:
-            parts.append(f"{folder}:error")
-            continue
-        for entry in entries:
-            try:
-                stat = entry.stat()
-            except OSError:
-                continue
-            parts.append(f"{entry.name}:{stat.st_mtime_ns}:{stat.st_size}")
-            if entry.is_dir() and entry.name.lower() not in {"onlinefilters", "screenshots", "minimap"}:
-                try:
-                    children = list(entry.iterdir())
-                except OSError:
-                    continue
-                for child in children:
-                    try:
-                        child_stat = child.stat()
-                    except OSError:
-                        continue
-                    parts.append(f"{child.name}:{child_stat.st_mtime_ns}:{child_stat.st_size}")
-    return "|".join(parts)
 
 
 def _iso(timestamp: float | None) -> str:
@@ -137,7 +101,8 @@ def neversink_status(settings: dict) -> dict:
     filters = []
     never_sink_needed = False
     poong_needed = False
-    for filter_id, official_name, label in NEVERSINK_FILTERS:
+    downloaded_count = 0
+    for filter_id, official_name, label in TRACKED_FILTERS:
         page = pages.get(filter_id) or {"version": "", "error": "페이지 버전을 읽지 못했습니다."}
         online = online_by_name.get(official_name) or online_by_strictness.get(label)
         local_online = online.version if online else ""
@@ -148,7 +113,13 @@ def neversink_status(settings: dict) -> dict:
                     poong_versions.append(item.version)
         compared = compare_versions(page.get("version") or "", local_online, poong_versions)
         if page.get("error"):
-            compared = {"neverSinkUpdateNeeded": False, "poongUpdateNeeded": False}
+            compared = {
+                "downloaded": bool(local_online),
+                "neverSinkUpdateNeeded": False,
+                "poongUpdateNeeded": False,
+            }
+        if compared["downloaded"]:
+            downloaded_count += 1
         never_sink_needed = never_sink_needed or compared["neverSinkUpdateNeeded"]
         poong_needed = poong_needed or compared["poongUpdateNeeded"]
         filters.append(
@@ -166,6 +137,7 @@ def neversink_status(settings: dict) -> dict:
         )
     return {
         "filters": filters,
+        "downloadedCount": downloaded_count,
         "neverSinkUpdateNeeded": never_sink_needed,
         "poongUpdateNeeded": poong_needed,
     }
@@ -197,35 +169,6 @@ def run_update(settings: dict) -> dict:
         "warnings": result.warnings,
         "planned": result.planned,
     }
-
-
-def watch_loop() -> None:
-    while not STATE.stop.wait(2.5):
-        with STATE.lock:
-            settings = dict(STATE.settings)
-            enabled = bool(settings.get("watchOnlineFilters"))
-            previous = STATE.watch_stamp
-        if not enabled:
-            continue
-        stamp = snapshot_watch(settings)
-        if not previous:
-            with STATE.lock:
-                STATE.watch_stamp = stamp
-            continue
-        if stamp == previous:
-            continue
-        try:
-            payload = run_update(settings)
-            error = ""
-        except Exception as exc:  # noqa: BLE001 - 감시 루프는 죽지 않아야 한다
-            payload = None
-            error = str(exc)
-        with STATE.lock:
-            STATE.watch_stamp = stamp
-            STATE.last_error = error
-            if payload is not None:
-                STATE.last_update = payload
-                STATE.last_scan = public_scan(settings)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -311,7 +254,6 @@ class Handler(BaseHTTPRequestHandler):
             settings = save_settings(body if isinstance(body, dict) else {})
             with STATE.lock:
                 STATE.settings = settings
-                STATE.watch_stamp = ""
             self._send_json(200, {"settings": settings, "scan": public_scan(settings)})
             return
 
@@ -331,7 +273,6 @@ class Handler(BaseHTTPRequestHandler):
             )
             with STATE.lock:
                 STATE.settings = settings
-                STATE.watch_stamp = ""
             self._send_json(200, {"settings": settings, "scan": public_scan(settings)})
             return
 
@@ -362,7 +303,6 @@ class Handler(BaseHTTPRequestHandler):
             with STATE.lock:
                 STATE.last_update = payload
                 STATE.last_error = ""
-                STATE.watch_stamp = snapshot_watch(settings)
                 scanned = public_scan(settings)
             self._send_json(200, {"update": payload, "scan": scanned, "settings": settings})
             return
@@ -449,13 +389,5 @@ def _roots() -> list[str]:
 
 def serve(host: str, port: int) -> ThreadingHTTPServer:
     STATE.settings = load_settings()
-    STATE.watch_stamp = snapshot_watch(STATE.settings)
-    if STATE.settings.get("autoUpdateOnLaunch"):
-        try:
-            STATE.last_update = run_update(STATE.settings)
-        except Exception as exc:  # noqa: BLE001
-            STATE.last_error = str(exc)
-    thread = threading.Thread(target=watch_loop, name="poongfilter-watch", daemon=True)
-    thread.start()
     httpd = ThreadingHTTPServer((host, port), Handler)
     return httpd

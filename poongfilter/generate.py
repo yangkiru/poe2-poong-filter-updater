@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .blocks import transfer_sounds
 from .local import ExistingFilter, scan_existing_filters
-from .online import OnlineFilter, scan_online_filters
+from .online import OnlineFilter, is_fubgun_label, is_fubgun_name, scan_online_filters
 from .textio import write_filter_text
 
 MANIFEST_NAME = ".poongfilter-manifest.json"
@@ -65,12 +65,21 @@ def scan(online_dir: Path, existing_dirs: list[Path], sound_dir: Path | None = N
 
 
 def match_online(item: ExistingFilter, filters: list[OnlineFilter]) -> OnlineFilter | None:
+    if is_fubgun_label(item.strictness) or is_fubgun_name(item.source_name):
+        for candidate in filters:
+            if is_fubgun_name(candidate.official_name) or is_fubgun_label(candidate.strictness):
+                return candidate
+        return None
     if item.source_name:
         for candidate in filters:
             if candidate.official_name.lower() == item.source_name.lower():
                 return candidate
     wanted = item.strictness.lower()
-    matches = [candidate for candidate in filters if candidate.strictness.lower() == wanted]
+    matches = [
+        candidate
+        for candidate in filters
+        if candidate.strictness.lower() == wanted and not is_fubgun_name(candidate.official_name)
+    ]
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:

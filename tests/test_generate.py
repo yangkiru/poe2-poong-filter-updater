@@ -103,6 +103,14 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(version, "1.0.2.2026.356.1")
         _official, _strictness, ignored = parse_header("# version: 1.0.0c\nShow\n")
         self.assertEqual(ignored, "")
+        official, strictness, fubgun = parse_header(
+            "#name:Endgame Mapping\n#version:1.0.0c\n#filterVersion:1.0.1a\n# TYPE: 4-VERY STRICT\nShow\n"
+        )
+        self.assertEqual(official, "Endgame Mapping")
+        self.assertEqual(strictness, "fubgun-end")
+        self.assertEqual(fubgun, "1.0.1a")
+        _official, _strictness, header_only = parse_header("# VERSION: 1.0.1a\n#version:1.0.0c\nShow\n")
+        self.assertEqual(header_only, "1.0.1a")
 
     def test_only_matching_existing_filters_are_planned(self) -> None:
         result = scan(self.online, [self.root], self.root)
@@ -159,6 +167,27 @@ class GenerateTests(unittest.TestCase):
         stale = compare_versions("1.0.3", "1.0.2", ["1.0.2"])
         self.assertTrue(stale["neverSinkUpdateNeeded"])
         self.assertTrue(stale["poongUpdateNeeded"])
+        missing = compare_versions("1.0.3", "", ["1.0.2"])
+        self.assertFalse(missing["downloaded"])
+        self.assertFalse(missing["neverSinkUpdateNeeded"])
+        self.assertFalse(missing["poongUpdateNeeded"])
+
+    def test_fubgun_end_files_use_endgame_mapping_not_very_strict(self) -> None:
+        write_online(self.online, "vpoRlpHJ", "Endgame Mapping", "4-VERY STRICT")
+        (self.online / "vpoRlpHJ").write_text(
+            "#name:Endgame Mapping\n#version:1.0.0c\n#filterVersion:1.0.1a\n# TYPE: 4-VERY STRICT\n"
+            "Show # fubgun\n\tBaseType \"Mirror of Kalandra\"\n\tPlayAlertSound 2 300\n",
+            encoding="utf-8",
+        )
+        (self.root / "풍1 - fubgun-end.filter").write_text(
+            EXISTING.format(name="Endgame Mapping", strictness="4-VERY STRICT"),
+            encoding="utf-8",
+        )
+        result = scan(self.online, [self.root], self.root)
+        planned = {item["existingFile"]: item["officialName"] for item in result.planned}
+        self.assertEqual(planned["풍1 - fubgun-end.filter"], "Endgame Mapping")
+        self.assertEqual(planned["풍1 - 4-VERY-STRICT.filter"], "NeverSink-4verystr-PoE2")
+        self.assertNotEqual(planned["풍1 - fubgun-end.filter"], "NeverSink-4verystr-PoE2")
 
 
 if __name__ == "__main__":

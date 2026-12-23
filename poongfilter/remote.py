@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .online import parse_header
 
-NEVERSINK_FILTERS = (
+TRACKED_FILTERS = (
     ("LnlDQocB", "NeverSink-0toosoft-PoE2", "0-SOFT"),
     ("2gQ1Mofj", "NeverSink-1regular-PoE2", "1-REGULAR"),
     ("ER174xSj", "NeverSink-2semistr-PoE2", "2-SEMI-STRICT"),
@@ -17,7 +17,9 @@ NEVERSINK_FILTERS = (
     ("nN3jOauR", "NeverSink-4verystr-PoE2", "4-VERY-STRICT"),
     ("A2Oe47SM", "NeverSink-5uberstr-PoE2", "5-UBER-STRICT"),
     ("4pQrzmUJ", "NeverSink-6uberplu-poe2", "6-UBER-PLUS-STRICT"),
+    ("vpoRlpHJ", "Endgame Mapping", "fubgun-end"),
 )
+NEVERSINK_FILTERS = TRACKED_FILTERS
 
 PAGE_URL = "https://poe2.kakaogames.com/item-filter/{filter_id}"
 DATA_URL = "https://poe2.kakaogames.com/internal-api/item-filters/{filter_id}"
@@ -50,15 +52,19 @@ def fetch_page_version(filter_id: str) -> dict:
 
 
 def fetch_page_versions() -> dict[str, dict]:
-    with ThreadPoolExecutor(max_workers=7) as pool:
-        fetched = list(pool.map(lambda item: (item[0], fetch_page_version(item[0])), NEVERSINK_FILTERS))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        fetched = list(pool.map(lambda item: (item[0], fetch_page_version(item[0])), TRACKED_FILTERS))
     return dict(fetched)
 
 
 def compare_versions(page_version: str, local_online: str, poong_versions: list[str]) -> dict:
-    never_sink_needed = bool(page_version) and local_online != page_version
-    poong_needed = bool(page_version) and (not poong_versions or any(version != page_version for version in poong_versions))
+    downloaded = bool(local_online)
+    never_sink_needed = downloaded and bool(page_version) and local_online != page_version
+    poong_needed = downloaded and bool(page_version) and (
+        not poong_versions or any(version != page_version for version in poong_versions)
+    )
     return {
+        "downloaded": downloaded,
         "neverSinkUpdateNeeded": never_sink_needed,
         "poongUpdateNeeded": poong_needed,
     }
