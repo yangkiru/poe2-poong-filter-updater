@@ -29,7 +29,10 @@
         <div>풍필터 제작자: 보통풍뎅이</div>
         <div>업데이터 제작자: yangkiru</div>
       </div>
-      <button id="updateBtn" class="primary" type="button">풍필터 업데이트</button>
+      <div class="action-buttons">
+        <button id="refreshBtn" class="ghost" type="button">새로 고침</button>
+        <button id="updateBtn" class="primary" type="button">풍필터 업데이트</button>
+      </div>
     </div>
   </header>
 
@@ -97,7 +100,7 @@
       <h2 id="doneTitle">업데이트가 완료되었습니다</h2>
       <p id="doneBody" class="hint"></p>
       <div class="browser-actions">
-        <button class="primary" type="submit">확인</button>
+        <button id="doneConfirm" class="primary" type="submit">확인</button>
       </div>
     </form>
   </dialog>

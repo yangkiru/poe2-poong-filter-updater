@@ -25,6 +25,8 @@ const state = {
   browseKey: null,
   browsePath: "",
   loadAlertShown: false,
+  refreshAfterFollow: false,
+  confirmRefresh: false,
 };
 
 const els = {
@@ -34,6 +36,8 @@ const els = {
   planned: document.getElementById("planned"),
   result: document.getElementById("result"),
   updateBtn: document.getElementById("updateBtn"),
+  refreshBtn: document.getElementById("refreshBtn"),
+  doneConfirm: document.getElementById("doneConfirm"),
   rebaseBtn: document.getElementById("rebaseBtn"),
   removeStale: document.getElementById("removeStale"),
   browser: document.getElementById("browser"),
@@ -82,7 +86,8 @@ function renderFollowLinks() {
     else if (info && info.neverSinkUpdateNeeded) status = "온라인 필터 업데이트 필요";
     else if (info && info.poongUpdateNeeded) status = "풍필터 업데이트 필요";
     else if (info && info.onlineVersion) status = "최신";
-    return `<a class="${needed ? "needed" : present ? "have" : ""}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
+    const missing = status === "받아 두지 않음";
+    return `<a class="${needed ? "needed" : present ? "have" : ""}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" data-missing="${missing ? "1" : "0"}"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
   }).join("");
 }
 
@@ -309,7 +314,7 @@ async function saveAndScan() {
   refreshVersions();
 }
 
-async function load() {
+async function load(showAlert) {
   renderFollowLinks();
   els.result.innerHTML = empty("폴더를 검사하는 중입니다.");
   try {
@@ -319,7 +324,8 @@ async function load() {
     renderPaths();
     renderScan();
     renderResult(data.lastUpdate);
-    await refreshVersions(true);
+    if (showAlert) state.loadAlertShown = false;
+    await refreshVersions(showAlert);
     if (data.lastError) {
       els.result.innerHTML = `<div class="warn">${escapeHtml(data.lastError)}</div>` + els.result.innerHTML;
     }
@@ -328,10 +334,21 @@ async function load() {
     els.poongDate.textContent = "확인 실패";
     renderFollowLinks();
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
-    if (!state.loadAlertShown) {
+    if (showAlert && !state.loadAlertShown) {
       state.loadAlertShown = true;
       showDone("확인하지 못했습니다", error.message);
     }
+  }
+}
+
+async function refreshFilters(showAlert) {
+  els.refreshBtn.disabled = true;
+  els.refreshBtn.textContent = "새로 고침 중";
+  try {
+    await load(showAlert);
+  } finally {
+    els.refreshBtn.disabled = false;
+    els.refreshBtn.textContent = "새로 고침";
   }
 }
 
@@ -400,6 +417,28 @@ els.rebaseBtn.addEventListener("click", async () => {
   }
 });
 
+els.followLinks.addEventListener("click", (event) => {
+  const link = event.target.closest("a");
+  if (!link || link.dataset.missing !== "1") return;
+  state.refreshAfterFollow = true;
+  showDone("필터를 업데이트해야 합니다", "팔로우하고 인게임에서 적용을 해서 필터를 업데이트해야 합니다.");
+});
+
+els.doneDialog.querySelector("form").addEventListener("submit", () => {
+  state.confirmRefresh = state.refreshAfterFollow;
+});
+
+els.doneDialog.addEventListener("close", () => {
+  const shouldRefresh = state.confirmRefresh;
+  state.confirmRefresh = false;
+  state.refreshAfterFollow = false;
+  if (shouldRefresh) refreshFilters(true);
+});
+
+els.refreshBtn.addEventListener("click", () => {
+  refreshFilters(true);
+});
+
 els.updateBtn.addEventListener("click", async () => {
   els.updateBtn.disabled = true;
   els.updateBtn.textContent = "업데이트 중";
@@ -449,4 +488,4 @@ els.browserUse.addEventListener("click", async () => {
   await saveAndScan();
 });
 
-load();
+load(true);
