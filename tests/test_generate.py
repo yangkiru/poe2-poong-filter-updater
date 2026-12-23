@@ -4,6 +4,7 @@ from pathlib import Path
 
 from poongfilter.blocks import transfer_sounds
 from poongfilter.custom import apply_custom_filter, filter_id_from_input, resolve_filter
+from poongfilter.sounds import connect_sound, list_filter_blocks
 from poongfilter.generate import scan, update
 from poongfilter.local import scan_existing_filters
 from poongfilter.online import parse_header, scan_online_filters
@@ -306,6 +307,19 @@ class GenerateTests(unittest.TestCase):
             filter_id_from_input("https://poe2.kakaogames.com/item-filter/YP1pMltR"),
             "YP1pMltR",
         )
+
+    def test_connect_new_sound_to_local_filter_rule(self) -> None:
+        target = self.root / "풍1 - filterA.filter"
+        target.write_text(ONLINE.format(name="filterA", strictness="CUSTOM"), encoding="utf-8")
+        sound = self.root / "새소리.mp3"
+        sound.write_bytes(b"ID3")
+        blocks = list_filter_blocks(str(target))
+        self.assertGreaterEqual(len(blocks["blocks"]), 1)
+        result = connect_sound(self._settings(), str(target), 0, str(sound), 240)
+        self.assertEqual(result["sound"], 'CustomAlertSound "새소리.mp3" 240')
+        text = target.read_text(encoding="utf-8")
+        self.assertIn('CustomAlertSound "새소리.mp3" 240', text)
+        self.assertTrue((self.root / "새소리.mp3").is_file())
 
     def test_downloaded_filter_without_local_poong_needs_update(self) -> None:
         missing_local = compare_versions("1.0.2.2026.356.21", "1.0.2.2026.356.21", [])

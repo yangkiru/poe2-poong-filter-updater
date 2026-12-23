@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .custom import apply_custom_filter
 from .generate import scan, update
+from .sounds import connect_sound, list_filter_blocks
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
 from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url
 
@@ -160,7 +161,7 @@ def run_update(settings: dict) -> dict:
         [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
         Path(settings["outputDir"]),
         Path(settings["soundDir"]),
-        remove_stale=bool(settings.get("removeStale", True)),
+        remove_stale=False,
     )
     return {
         "written": result.written,
@@ -237,7 +238,8 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             raw = (query.get("path") or [""])[0]
             include_files = (query.get("files") or [""])[0] == "1"
-            self._send_json(200, browse(raw, include_files))
+            include_sounds = (query.get("sounds") or [""])[0] == "1"
+            self._send_json(200, browse(raw, include_files, include_sounds))
             return
         self._send_json(404, {"error": "없는 주소입니다."})
 
@@ -292,6 +294,43 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(500, {"error": f"폴더를 열지 못했습니다: {exc}"})
                 return
             self._send_json(200, {"ok": True})
+            return
+
+        if parsed.path == "/api/filter-blocks":
+            try:
+                payload = list_filter_blocks(str((body or {}).get("filter") or ""))
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except OSError as exc:
+                self._send_json(400, {"error": f"필터를 읽지 못했습니다: {exc}"})
+                return
+            self._send_json(200, payload)
+            return
+
+        if parsed.path == "/api/connect-sound":
+            with STATE.lock:
+                settings = dict(STATE.settings)
+            try:
+                volume = int((body or {}).get("volume"))
+            except (TypeError, ValueError):
+                self._send_json(400, {"error": "볼륨은 숫자로 입력하세요."})
+                return
+            try:
+                payload = connect_sound(
+                    settings,
+                    str((body or {}).get("filter") or ""),
+                    int((body or {}).get("blockIndex")),
+                    str((body or {}).get("sound") or ""),
+                    volume,
+                )
+            except (TypeError, ValueError) as exc:
+                self._send_json(400, {"error": str(exc) if str(exc) else "연결할 규칙을 선택하세요."})
+                return
+            except OSError as exc:
+                self._send_json(500, {"error": f"소리를 연결하지 못했습니다: {exc}"})
+                return
+            self._send_json(200, {"connected": payload})
             return
 
         if parsed.path == "/api/custom-apply":
@@ -370,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
-def browse(raw: str, include_files: bool = False) -> dict:
+def browse(raw: str, include_files: bool = False, include_sounds: bool = False) -> dict:
     if not raw:
         return {"path": "", "parent": "", "dirs": _roots(), "files": [], "exists": True}
     path = Path(raw).expanduser()
@@ -386,6 +425,8 @@ def browse(raw: str, include_files: bool = False) -> dict:
         for entry in sorted(current.iterdir(), key=lambda item: item.name.lower()):
             if entry.is_dir() and not entry.name.startswith("."):
                 dirs.append(entry.name)
+            elif include_sounds and entry.is_file() and entry.suffix.lower() in {".mp3", ".wav", ".ogg"}:
+                files.append(entry.name)
             elif include_files and entry.is_file() and (
                 entry.suffix.lower() == ".filter" or entry.suffix == ""
             ):

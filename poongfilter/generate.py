@@ -160,7 +160,7 @@ def update(
     output_dir: Path,
     sound_dir: Path | None = None,
     *,
-    remove_stale: bool = True,
+    remove_stale: bool = False,
 ) -> UpdateResult:
     scanned = scan(online_dir, existing_dirs, sound_dir)
     warnings = list(scanned.warnings) + list(scanned.skipped)

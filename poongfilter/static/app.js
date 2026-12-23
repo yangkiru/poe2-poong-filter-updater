@@ -25,10 +25,10 @@ const state = {
   browseKey: null,
   browsePath: "",
   browseFiles: false,
+  browseSounds: false,
   loadAlertShown: false,
   refreshAfterFollow: false,
   confirmRefresh: false,
-  lightsOn: false,
 };
 
 const els = {
@@ -41,7 +41,6 @@ const els = {
   refreshBtn: document.getElementById("refreshBtn"),
   doneConfirm: document.getElementById("doneConfirm"),
   rebaseBtn: document.getElementById("rebaseBtn"),
-  removeStale: document.getElementById("removeStale"),
   browser: document.getElementById("browser"),
   browserPath: document.getElementById("browserPath"),
   browserList: document.getElementById("browserList"),
@@ -58,6 +57,15 @@ const els = {
   customBrowse: document.getElementById("customBrowse"),
   customApply: document.getElementById("customApply"),
   customResult: document.getElementById("customResult"),
+  soundFilter: document.getElementById("soundFilter"),
+  soundFilterBrowse: document.getElementById("soundFilterBrowse"),
+  soundLoad: document.getElementById("soundLoad"),
+  soundBlock: document.getElementById("soundBlock"),
+  soundFile: document.getElementById("soundFile"),
+  soundFileBrowse: document.getElementById("soundFileBrowse"),
+  soundVolume: document.getElementById("soundVolume"),
+  soundConnect: document.getElementById("soundConnect"),
+  soundResult: document.getElementById("soundResult"),
   tabs: document.querySelector(".tabs"),
 };
 
@@ -79,33 +87,28 @@ function localPoongLabel(versions) {
 function renderFollowLinks() {
   const remote = state.versions && state.versions.filters;
   const byName = new Map((remote || []).map((item) => [item.officialName, item]));
-  const have = new Set(((state.scan && state.scan.filters) || []).map((item) => item.officialName));
+  const scanFilters = (state.scan && state.scan.filters) || [];
   els.followLinks.innerHTML = TRACKED.map(([name, label, url]) => {
     const info = byName.get(name);
-    const present = have.has(name) || !!(info && info.localOnlineVersion);
+    const present = scanFilters.some((item) => item.officialName === name || item.strictness === label) || !!(info && info.localOnlineVersion);
     const needed = info && (info.neverSinkUpdateNeeded || info.poongUpdateNeeded);
     const online = info ? (info.onlineVersion || (info.error ? "확인 실패" : "확인 중")) : "확인 중";
     const localOnline = info ? (info.localOnlineVersion || "없음") : "확인 중";
     const localPoong = info ? localPoongLabel(info.localPoongVersions) : "확인 중";
     let status = present ? "받아 둠" : "받아 두지 않음";
-    if (info && info.error) status = "버전 확인 실패";
-    else if (info && !info.localOnlineVersion) status = "받아 두지 않음";
+    if (present && info && info.error) status = "받아 둠";
+    else if (info && info.error) status = "버전 확인 실패";
+    else if (!present) status = "받아 두지 않음";
     else if (info && info.neverSinkUpdateNeeded) status = "온라인 필터 업데이트 필요";
     else if (info && info.poongUpdateNeeded) status = "풍필터 업데이트 필요";
     else if (info && info.onlineVersion) status = "최신";
-    const missing = status === "받아 두지 않음";
-    const lit = state.lightsOn;
-    const shown = lit ? status : "확인 전";
-    const tone = lit ? (needed ? "needed" : present ? "have" : "") : "";
-    return `<a class="${tone}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" data-missing="${missing ? "1" : "0"}"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(shown)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
+    const missing = !present;
+    const tone = needed ? "needed" : present ? "have" : "";
+    return `<a class="${tone}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" data-missing="${missing ? "1" : "0"}"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
   }).join("");
 }
 
 function renderVersionNotice() {
-  if (!state.lightsOn) {
-    els.versionNotice.innerHTML = empty("새로 고침을 누르면 필터 상태를 표시합니다.");
-    return;
-  }
   const versions = state.versions;
   if (!versions) {
     els.versionNotice.innerHTML = empty("필터 페이지에서 버전을 읽는 중입니다.");
@@ -185,6 +188,7 @@ async function refreshVersions(showAlert) {
   }
   renderVersionNotice();
   renderFollowLinks();
+  if (state.scan) renderScan();
   if (showAlert) showLoadAlert();
 }
 
@@ -235,7 +239,6 @@ function renderPaths() {
       <button class="ghost" type="button" data-open="${key}">폴더 열기</button>
     </div>
   `).join("");
-  els.removeStale.checked = !!state.settings.removeStale;
 }
 
 function showTab(name) {
@@ -259,14 +262,21 @@ function renderScan() {
   } else if (!scan.filters.length) {
     els.filters.innerHTML = empty("온라인 필터가 없습니다. 팔로우한 뒤 게임에서 필터를 한 번 적용하고 다시 검사하세요.");
   } else {
-    els.filters.innerHTML = scan.filters.map((item) => `
-      <div class="card">
+    els.filters.innerHTML = scan.filters.map((item) => {
+      const tracked = TRACKED.find(([name, label]) => item.officialName === name || item.strictness === label);
+      const info = tracked && state.versions ? state.versions.filters.find((entry) => entry.officialName === tracked[0]) : null;
+      const needed = info && (info.neverSinkUpdateNeeded || info.poongUpdateNeeded);
+      const status = needed
+        ? (info.neverSinkUpdateNeeded ? "온라인 필터 업데이트 필요" : "풍필터 업데이트 필요")
+        : info && info.onlineVersion && !info.error ? "최신" : "받아 둠";
+      return `
+      <div class="card ${needed ? "needed" : "have"}">
         <strong>${escapeHtml(item.officialName)}</strong>
-        <div class="meta">${escapeHtml(item.strictness)} · ${escapeHtml(item.version || "버전 없음")}</div>
+        <div class="meta">${escapeHtml(status)} · ${escapeHtml(item.strictness)} · ${escapeHtml(item.version || "버전 없음")}</div>
         <div class="meta">업데이트 ${escapeHtml(formatWhen(item.updatedAt))}</div>
         <div class="meta">파일 ${escapeHtml(item.fileName)}</div>
-      </div>
-    `).join("");
+      </div>`;
+    }).join("");
   }
 
   if (!scan.existing.length) {
@@ -322,7 +332,6 @@ function collectSettings() {
     const input = document.getElementById(key);
     if (input) next[key] = input.value.trim();
   }
-  next.removeStale = els.removeStale.checked;
   return next;
 }
 
@@ -340,7 +349,6 @@ async function saveAndScan() {
 }
 
 async function load(showAlert) {
-  if (showAlert) state.lightsOn = true;
   renderFollowLinks();
   els.result.innerHTML = empty("폴더를 검사하는 중입니다.");
   try {
@@ -368,7 +376,6 @@ async function load(showAlert) {
 }
 
 async function refreshFilters(showAlert) {
-  state.lightsOn = true;
   els.refreshBtn.disabled = true;
   els.refreshBtn.textContent = "새로 고침 중";
   try {
@@ -379,13 +386,15 @@ async function refreshFilters(showAlert) {
   }
 }
 
-async function openBrowser(key, files) {
+async function openBrowser(key, files, sounds) {
   state.browseKey = key;
   state.browseFiles = !!files;
+  state.browseSounds = !!sounds;
   const input = document.getElementById(key);
   const raw = input ? input.value.trim() : "";
-  state.browsePath = files && state.settings ? (state.settings.gameDir || raw) : raw;
-  if (files && raw && !/^https?:\/\//i.test(raw) && (raw.includes("\\") || raw.includes("/"))) {
+  const picking = files || sounds;
+  state.browsePath = picking && state.settings ? (state.settings.gameDir || raw) : raw;
+  if (picking && raw && !/^https?:\/\//i.test(raw) && (raw.includes("\\") || raw.includes("/"))) {
     state.browsePath = raw;
   }
   await refreshBrowser();
@@ -393,7 +402,7 @@ async function openBrowser(key, files) {
 }
 
 async function refreshBrowser() {
-  const files = state.browseFiles ? "&files=1" : "";
+  const files = state.browseSounds ? "&sounds=1" : state.browseFiles ? "&files=1" : "";
   const data = await api(`/api/browse?path=${encodeURIComponent(state.browsePath)}${files}`);
   state.browsePath = data.path;
   els.browserPath.textContent = data.path || "드라이브 또는 홈";
@@ -423,12 +432,6 @@ els.paths.addEventListener("click", (event) => {
 });
 
 els.paths.addEventListener("change", () => {
-  saveAndScan().catch((error) => {
-    els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
-  });
-});
-
-els.removeStale.addEventListener("change", () => {
   saveAndScan().catch((error) => {
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
   });
@@ -480,7 +483,6 @@ els.tabs.addEventListener("click", (event) => {
 });
 
 els.updateBtn.addEventListener("click", async () => {
-  state.lightsOn = true;
   els.updateBtn.disabled = true;
   els.updateBtn.textContent = "업데이트 중";
   try {
@@ -494,6 +496,7 @@ els.updateBtn.addEventListener("click", async () => {
     renderScan();
     refreshVersions(false);
     renderResult(data.update);
+    showTab("result");
     const saved = (data.update.written || []).length + (data.update.unchanged || []).length;
     if (saved) {
       alertIfComplete(data.update);
@@ -502,6 +505,7 @@ els.updateBtn.addEventListener("click", async () => {
     }
   } catch (error) {
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
+    showTab("result");
     showDone("업데이트가 완료되지 않았습니다", error.message);
   } finally {
     els.updateBtn.disabled = false;
@@ -511,6 +515,57 @@ els.updateBtn.addEventListener("click", async () => {
 
 els.customBrowse.addEventListener("click", () => {
   openBrowser("customFilter", true);
+});
+
+els.soundFilterBrowse.addEventListener("click", () => {
+  openBrowser("soundFilter", true);
+});
+
+els.soundFileBrowse.addEventListener("click", () => {
+  openBrowser("soundFile", false, true);
+});
+
+async function loadSoundBlocks() {
+  const data = await api("/api/filter-blocks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filter: els.soundFilter.value.trim() }),
+  });
+  els.soundBlock.innerHTML = data.blocks.length
+    ? data.blocks.map((block) => `<option value="${block.index}">${escapeHtml(block.header)}${block.sound ? " · " + escapeHtml(block.sound) : ""}</option>`).join("")
+    : `<option value="">규칙이 없습니다</option>`;
+  els.soundResult.innerHTML = `<div class="meta">${escapeHtml(data.fileName)} · 규칙 ${data.blocks.length}개</div>`;
+}
+
+els.soundLoad.addEventListener("click", () => {
+  loadSoundBlocks().catch((error) => {
+    els.soundResult.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
+  });
+});
+
+els.soundConnect.addEventListener("click", async () => {
+  els.soundConnect.disabled = true;
+  try {
+    const data = await api("/api/connect-sound", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filter: els.soundFilter.value.trim(),
+        blockIndex: Number(els.soundBlock.value),
+        sound: els.soundFile.value.trim(),
+        volume: Number(els.soundVolume.value),
+      }),
+    });
+    const connected = data.connected;
+    await loadSoundBlocks();
+    els.soundResult.innerHTML = `<div class="card ok">${escapeHtml(connected.fileName)}에 연결한 소리: ${escapeHtml(connected.sound)}</div><div class="meta">${escapeHtml(connected.header)}</div>`;
+    showDone("소리를 연결했습니다", `${connected.fileName}의 규칙에 ${connected.soundFile} 파일을 연결했습니다.`);
+  } catch (error) {
+    els.soundResult.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
+    showDone("소리를 연결하지 못했습니다", error.message);
+  } finally {
+    els.soundConnect.disabled = false;
+  }
 });
 
 els.customApply.addEventListener("click", async () => {
@@ -547,6 +602,11 @@ els.browserList.addEventListener("click", async (event) => {
     const input = document.getElementById(state.browseKey);
     if (input) input.value = joinBrowse(state.browsePath, file.dataset.file);
     els.browser.close();
+    if (state.browseKey === "soundFilter") {
+      loadSoundBlocks().catch((error) => {
+        els.soundResult.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
+      });
+    }
     return;
   }
   const button = event.target.closest("[data-dir]");
@@ -572,7 +632,7 @@ els.browserUse.addEventListener("click", async () => {
   const input = document.getElementById(state.browseKey);
   if (input) input.value = state.browsePath;
   els.browser.close();
-  if (state.browseKey === "customFilter") return;
+  if (state.browseKey === "customFilter" || state.browseKey === "soundFilter" || state.browseKey === "soundFile") return;
   await saveAndScan();
 });
 

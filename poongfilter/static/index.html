@@ -65,9 +65,6 @@
         </div>
         <p class="hint">처음에는 문서 폴더를 자동으로 찾습니다. 위치가 다르면 직접 고치세요.</p>
         <div class="paths" id="paths"></div>
-        <div class="options">
-          <label><input id="removeStale" type="checkbox" /> 이 프로그램이 만든 필터 중 온라인에 없는 엄격도만 삭제</label>
-        </div>
       </section>
     </section>
 
@@ -101,6 +98,31 @@
           <button id="customApply" class="primary" type="button">소리 복사</button>
         </div>
         <div id="customResult" class="stack"></div>
+      </section>
+      <section class="panel">
+        <h2>새 소리 연결</h2>
+        <p class="hint">로컬 .filter 파일의 규칙을 고르고, 새 소리 파일을 그 규칙에 연결합니다. 소리 파일은 저장 위치로 복사됩니다.</p>
+        <div class="path-row">
+          <label for="soundFilter">필터</label>
+          <input id="soundFilter" placeholder="C:\...\풍1 - filterA.filter" />
+          <button id="soundFilterBrowse" class="ghost" type="button">찾아보기</button>
+          <button id="soundLoad" class="ghost" type="button">규칙 불러오기</button>
+        </div>
+        <div class="path-row">
+          <label for="soundBlock">규칙</label>
+          <select id="soundBlock"><option value="">규칙을 먼저 불러오세요</option></select>
+        </div>
+        <div class="path-row">
+          <label for="soundFile">소리</label>
+          <input id="soundFile" placeholder="C:\...\새소리.mp3" />
+          <button id="soundFileBrowse" class="ghost" type="button">찾아보기</button>
+        </div>
+        <div class="path-row">
+          <label for="soundVolume">볼륨</label>
+          <input id="soundVolume" type="number" min="0" max="300" value="300" />
+          <button id="soundConnect" class="primary" type="button">소리 연결</button>
+        </div>
+        <div id="soundResult" class="stack"></div>
       </section>
     </section>
 

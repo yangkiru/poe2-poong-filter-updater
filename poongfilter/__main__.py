@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
             [output, Path(settings["gameDir"]), sound],
             output,
             sound,
-            remove_stale=bool(settings.get("removeStale", True)),
+            remove_stale=False,
         )
         print(f"작성 {len(result.written)} · 유지 {len(result.unchanged)} · 삭제 {len(result.removed)}")
         for name in result.written:

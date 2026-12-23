@@ -180,7 +180,7 @@ main {
 
 .paths { display: grid; gap: 10px; }
 .path-row label { width: 7.5rem; color: var(--muted); font-size: 14px; flex: none; }
-.path-row input, .path-row select {
+.path-row input, .path-row select, .path-row input[type="number"] {
   flex: 1;
   min-width: 0;
   background: #120f0c;
@@ -236,8 +236,8 @@ button:disabled { opacity: 0.55; cursor: wait; }
 .follow-links a.needed .status { color: var(--warn); }
 .follow-links a.have .status { color: var(--ok); }
 .follow-links a .versions { color: var(--muted); font-size: 12px; }
-.follow-links a.have { border-color: #3f6a45; }
-.follow-links a.needed { border-color: #6a5330; }
+.follow-links a.have { border-color: #7dcea0; box-shadow: inset 0 0 0 1px #7dcea0; }
+.follow-links a.needed { border-color: #f0c36a; box-shadow: inset 0 0 0 1px #f0c36a; }
 #versionNotice { margin-bottom: 12px; }
 
 .stack { display: grid; gap: 8px; }
@@ -252,6 +252,8 @@ button:disabled { opacity: 0.55; cursor: wait; }
 .ok { color: var(--ok); }
 .bad { color: var(--bad); }
 
+.card.have { border-color: #7dcea0; box-shadow: inset 0 0 0 1px #7dcea0; }
+.card.needed { border-color: #f0c36a; box-shadow: inset 0 0 0 1px #f0c36a; }
 .card strong { display: block; margin-bottom: 4px; }
 .meta, .mono { color: var(--muted); font-size: 13px; word-break: break-all; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
