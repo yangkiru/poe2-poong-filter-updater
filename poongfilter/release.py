@@ -148,10 +148,16 @@ def package_state(settings: dict | None = None) -> dict:
     settings = settings or {}
     sound_dir = Path(str(settings.get("soundDir") or ""))
     output_dir = Path(str(settings.get("outputDir") or ""))
-    sound_update = _asset_update_needed(sound_asset, installed, "soundsDigest", "soundFiles", sound_dir, SOUND_SUFFIXES)
-    filter_update = _asset_update_needed(
-        filter_asset, installed, "filtersDigest", "filterFiles", output_dir, {".filter"}
-    )
+    sound_update = _asset_update_needed(sound_asset, sound_dir, SOUND_SUFFIXES)
+    filter_update = _asset_update_needed(filter_asset, output_dir, {".filter"})
+    if sound_asset and not sound_update:
+        present = _present_asset_hashes(sound_asset, sound_dir, SOUND_SUFFIXES)
+        if present:
+            _store_asset_marker("soundsDigest", "soundFiles", _digest(sound_asset), present)
+    if filter_asset and not filter_update:
+        present = _present_asset_hashes(filter_asset, output_dir, {".filter"})
+        if present:
+            _store_asset_marker("filtersDigest", "filterFiles", _digest(filter_asset), present)
     if latest and not sound_update and not filter_update:
         _remember_release(latest)
     return {
@@ -173,7 +179,7 @@ def package_state(settings: dict | None = None) -> dict:
 
 
 def restore_missing_assets(settings: dict, progress=None) -> dict:
-    """로컬 사운드나 배포 필터가 릴리즈와 다르면 다시 받는다."""
+    """로컬에 없는 사운드나 배포 필터만 받는다."""
     _progress(progress, 2, "사운드와 필터를 확인하는 중")
     release = fetch_latest_release()
     assets = {item["name"]: item for item in release["assets"]}
@@ -186,25 +192,23 @@ def restore_missing_assets(settings: dict, progress=None) -> dict:
     filter_asset = assets.get(FILTERS_NAME)
     copied_sounds: list[str] = []
     copied_filters: list[str] = []
-    sound_files = _folder_matches_asset(sound_asset, sound_dir, SOUND_SUFFIXES) if sound_asset else None
-    filter_files = (
-        _folder_matches_asset(filter_asset, output_dir, {".filter"}) if filter_asset else None
-    )
-    if (sound_asset and sound_files is None) or (filter_asset and filter_files is None):
+    sound_missing = _asset_update_needed(sound_asset, sound_dir, SOUND_SUFFIXES)
+    filter_missing = _asset_update_needed(filter_asset, output_dir, {".filter"})
+    if sound_missing or filter_missing:
         work = Path(tempfile.mkdtemp(prefix="poong-restore-"))
         try:
-            if sound_asset and sound_files is None:
+            if sound_missing:
                 archive = work / SOUNDS_NAME
                 _download(sound_asset, archive, progress, 6, 28, "사운드를 받는 중")
-                copied_sounds = _extract_sounds(archive, sound_dir, progress)
-                sound_files = _hashes_for(sound_dir, copied_sounds)
-            if filter_asset and filter_files is None:
+                copied_sounds = _extract_sounds(archive, sound_dir, progress, missing_only=True)
+            if filter_missing:
                 archive = work / FILTERS_NAME
                 _download(filter_asset, archive, progress, 30, 46, "풍필터를 받는 중")
-                copied_filters = _extract_filters(archive, output_dir, progress)
-                filter_files = _hashes_for(output_dir, copied_filters)
+                copied_filters = _extract_filters(archive, output_dir, progress, missing_only=True)
         finally:
             shutil.rmtree(work, ignore_errors=True)
+    sound_files = _present_asset_hashes(sound_asset, sound_dir, SOUND_SUFFIXES) if sound_asset else {}
+    filter_files = _present_asset_hashes(filter_asset, output_dir, {".filter"}) if filter_asset else {}
     marker = {"release": latest}
     if sound_asset:
         marker["soundsDigest"] = _digest(sound_asset)
@@ -236,15 +240,17 @@ def apply_package_update(settings: dict, progress=None) -> dict:
     restart = False
     try:
         sound_asset = assets.get(SOUNDS_NAME)
-        if sound_asset:
+        sound_dir = Path(settings["soundDir"])
+        output_dir = Path(settings["outputDir"])
+        if sound_asset and _asset_update_needed(sound_asset, sound_dir, SOUND_SUFFIXES):
             archive = work / SOUNDS_NAME
             _download(sound_asset, archive, progress, 8, 48, "사운드를 받는 중")
-            copied_sounds = _extract_sounds(archive, Path(settings["soundDir"]), progress)
+            copied_sounds = _extract_sounds(archive, sound_dir, progress, missing_only=True)
         filter_asset = assets.get(FILTERS_NAME)
-        if filter_asset:
+        if filter_asset and _asset_update_needed(filter_asset, output_dir, {".filter"}):
             archive = work / FILTERS_NAME
             _download(filter_asset, archive, progress, 50, 72, "풍필터를 받는 중")
-            copied_filters = _extract_filters(archive, Path(settings["outputDir"]), progress)
+            copied_filters = _extract_filters(archive, output_dir, progress, missing_only=True)
         exe_asset = assets.get(EXE_NAME)
         program_update = is_newer(latest, __version__)
         if exe_asset and program_update:
@@ -257,10 +263,14 @@ def apply_package_update(settings: dict, progress=None) -> dict:
             "soundsDigest": _digest(sound_asset) if sound_asset else "",
             "filtersDigest": _digest(filter_asset) if filter_asset else "",
         }
-        if copied_sounds:
-            marker["soundFiles"] = _hashes_for(Path(settings["soundDir"]), copied_sounds)
-        if copied_filters:
-            marker["filterFiles"] = _hashes_for(Path(settings["outputDir"]), copied_filters)
+        if sound_asset:
+            sound_files = _present_asset_hashes(sound_asset, sound_dir, SOUND_SUFFIXES)
+            if sound_files:
+                marker["soundFiles"] = sound_files
+        if filter_asset:
+            filter_files = _present_asset_hashes(filter_asset, output_dir, {".filter"})
+            if filter_files:
+                marker["filterFiles"] = filter_files
         write_installed(marker)
         _progress(progress, 100, "프로그램과 사운드 업데이트를 마쳤습니다")
     finally:
@@ -275,73 +285,53 @@ def apply_package_update(settings: dict, progress=None) -> dict:
     }
 
 
-def _asset_update_needed(
-    asset: dict | None,
-    installed: dict,
-    digest_key: str,
-    files_key: str,
-    dest: Path,
-    suffixes: set[str],
-) -> bool:
+def _asset_update_needed(asset: dict | None, dest: Path, suffixes: set[str]) -> bool:
     if not asset:
         return False
-    current = _digest(asset)
-    recorded = str(installed.get(digest_key) or "")
-    if recorded and recorded == current and _stored_files_present(installed.get(files_key), dest):
-        return False
-    matched = _folder_matches_asset(asset, dest, suffixes)
-    if matched:
-        _store_asset_marker(digest_key, files_key, current, matched)
-        return False
-    return True
-
-
-def _stored_files_present(files: object, dest: Path) -> bool:
-    if not isinstance(files, dict) or not files:
-        return False
-    if not dest.is_dir():
-        return False
-    for name, digest in files.items():
-        if not isinstance(name, str) or not name or Path(name).name != name:
-            return False
-        target = dest / name
-        if not target.is_file() or not _inside(dest, target):
-            return False
-        if hashlib.sha256(target.read_bytes()).hexdigest() != str(digest):
-            return False
-    return True
-
-
-def _folder_matches_asset(asset: dict, dest: Path, suffixes: set[str]) -> dict[str, str] | None:
-    if not dest.is_dir():
-        return None
     try:
-        archive = _cached_archive(asset)
-        return _folder_matches_archive(archive, dest, suffixes)
+        return bool(_missing_asset_files(asset, dest, suffixes))
     except (OSError, ValueError, urllib.error.URLError, TimeoutError, zipfile.BadZipFile, json.JSONDecodeError):
-        return None
+        return True
 
 
-def _folder_matches_archive(archive: Path, dest: Path, suffixes: set[str]) -> dict[str, str] | None:
-    hashes: dict[str, str] = {}
+def _missing_asset_files(asset: dict, dest: Path, suffixes: set[str]) -> list[str]:
+    archive = _cached_archive(asset)
+    return _missing_archive_files(archive, dest, suffixes)
+
+
+def _missing_archive_files(archive: Path, dest: Path, suffixes: set[str]) -> list[str]:
+    missing: list[str] = []
+    for name in _archive_file_names(archive, suffixes):
+        target = dest / name
+        if not dest.is_dir() or not target.is_file() or not _inside(dest, target):
+            missing.append(name)
+    return missing
+
+
+def _present_asset_hashes(asset: dict, dest: Path, suffixes: set[str]) -> dict[str, str]:
+    if not dest.is_dir():
+        return {}
+    try:
+        names = _archive_file_names(_cached_archive(asset), suffixes)
+    except (OSError, ValueError, urllib.error.URLError, TimeoutError, zipfile.BadZipFile, json.JSONDecodeError):
+        return {}
+    return _hashes_for(dest, names)
+
+
+def _archive_file_names(archive: Path, suffixes: set[str]) -> list[str]:
+    names: list[str] = []
     with zipfile.ZipFile(archive) as zipped:
         for item in zipped.infolist():
             if item.is_dir():
                 continue
             raw_name = item.filename.replace("\\", "/")
             if raw_name.startswith("/") or ".." in Path(raw_name).parts:
-                return None
+                raise ValueError("압축 파일 경로가 올바르지 않습니다.")
             name = Path(raw_name).name
             if not name or name.startswith(".") or Path(name).suffix.lower() not in suffixes:
                 continue
-            target = dest / name
-            if not target.is_file() or not _inside(dest, target):
-                return None
-            data = zipped.read(item)
-            if target.read_bytes() != data:
-                return None
-            hashes[name] = hashlib.sha256(data).hexdigest()
-    return hashes or None
+            names.append(name)
+    return names
 
 
 def _cached_archive(asset: dict) -> Path:
@@ -462,17 +452,24 @@ def _store_exe(downloaded: Path) -> Path:
     return target
 
 
-def _extract_sounds(archive: Path, sound_dir: Path, progress) -> list[str]:
+def _extract_sounds(archive: Path, sound_dir: Path, progress, missing_only: bool = False) -> list[str]:
     sound_dir.mkdir(parents=True, exist_ok=True)
-    return _extract(archive, sound_dir, SOUND_SUFFIXES, progress, "사운드를 푸는 중")
+    return _extract(archive, sound_dir, SOUND_SUFFIXES, progress, "사운드를 푸는 중", missing_only=missing_only)
 
 
-def _extract_filters(archive: Path, output_dir: Path, progress) -> list[str]:
+def _extract_filters(archive: Path, output_dir: Path, progress, missing_only: bool = False) -> list[str]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    return _extract(archive, output_dir, {".filter"}, progress, "풍필터를 푸는 중")
+    return _extract(archive, output_dir, {".filter"}, progress, "풍필터를 푸는 중", missing_only=missing_only)
 
 
-def _extract(archive: Path, dest: Path, suffixes: set[str], progress, label: str) -> list[str]:
+def _extract(
+    archive: Path,
+    dest: Path,
+    suffixes: set[str],
+    progress,
+    label: str,
+    missing_only: bool = False,
+) -> list[str]:
     written: list[str] = []
     with zipfile.ZipFile(archive) as zipped:
         members = [item for item in zipped.infolist() if not item.is_dir()]
@@ -489,6 +486,8 @@ def _extract(archive: Path, dest: Path, suffixes: set[str], progress, label: str
             target = dest / name
             if not _inside(dest, target):
                 raise ValueError("압축 파일 경로가 올바르지 않습니다.")
+            if missing_only and target.is_file():
+                continue
             with zipped.open(item) as source, target.open("wb") as out:
                 shutil.copyfileobj(source, out)
             written.append(name)

@@ -187,10 +187,10 @@ function packageLines() {
   } else {
     lines.push(`풍필터 업데이터: ${info.currentVersion}, 최신입니다.`);
   }
-  if (info && info.soundUpdate) lines.push("사운드: 새 사운드가 있습니다.");
+  if (info && info.soundUpdate) lines.push("사운드: 없는 사운드 파일이 있습니다.");
   else if (info && info.hasSounds) lines.push("사운드: 최신입니다.");
   else if (info && !info.error) lines.push("사운드: 최신 릴리즈에 사운드 묶음이 없습니다.");
-  if (info && info.filterUpdate) lines.push("배포 풍필터: 새 필터가 있습니다.");
+  if (info && info.filterUpdate) lines.push("배포 풍필터: 없는 필터 파일이 있습니다.");
   if (state.versions) {
     const [, filterBody] = loadAlert();
     lines.push(`풍필터: ${filterBody}`);
