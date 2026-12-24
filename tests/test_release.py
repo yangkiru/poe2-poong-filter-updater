@@ -105,14 +105,14 @@ class ReleaseTests(unittest.TestCase):
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             settings_file = root / "settings.json"
             release = {
-                "tag": "1.2.1",
-                "name": "1.2.1",
+                "tag": "1.3.0",
+                "name": "1.3.0",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.0/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -149,14 +149,14 @@ class ReleaseTests(unittest.TestCase):
             archive.write_bytes(buffer.getvalue())
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             release = {
-                "tag": "1.2.1",
-                "name": "1.2.1",
+                "tag": "1.3.0",
+                "name": "1.3.0",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.0/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -189,14 +189,14 @@ class ReleaseTests(unittest.TestCase):
             archive.write_bytes(buffer.getvalue())
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             release = {
-                "tag": "1.2.1",
-                "name": "1.2.1",
+                "tag": "1.3.0",
+                "name": "1.3.0",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.0/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -230,18 +230,18 @@ class ReleaseTests(unittest.TestCase):
             archive.write_bytes(buffer.getvalue())
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             (root / ".poong-package.json").write_text(
-                '{"release": "1.2.1", "soundsDigest": "%s", "filtersDigest": ""}' % digest,
+                '{"release": "1.3.0", "soundsDigest": "%s", "filtersDigest": ""}' % digest,
                 encoding="utf-8",
             )
             release = {
-                "tag": "1.2.1",
-                "name": "1.2.1",
+                "tag": "1.3.0",
+                "name": "1.3.0",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.0/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -279,14 +279,14 @@ class ReleaseTests(unittest.TestCase):
                 encoding="utf-8",
             )
             release = {
-                "tag": "1.2.1",
-                "name": "1.2.1",
+                "tag": "1.3.0",
+                "name": "1.3.0",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.0/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
