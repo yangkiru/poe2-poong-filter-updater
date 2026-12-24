@@ -173,6 +173,56 @@ def package_state(settings: dict | None = None) -> dict:
     }
 
 
+def restore_missing_assets(settings: dict, progress=None) -> dict:
+    """로컬 사운드나 배포 필터가 릴리즈와 다르면 다시 받는다."""
+    _progress(progress, 2, "사운드와 필터를 확인하는 중")
+    release = fetch_latest_release()
+    assets = {item["name"]: item for item in release["assets"]}
+    latest = release["tag"]
+    if not latest:
+        raise ValueError("최신 릴리즈 이름이 없습니다.")
+    sound_dir = Path(str(settings.get("soundDir") or ""))
+    output_dir = Path(str(settings.get("outputDir") or ""))
+    sound_asset = assets.get(SOUNDS_NAME)
+    filter_asset = assets.get(FILTERS_NAME)
+    copied_sounds: list[str] = []
+    copied_filters: list[str] = []
+    sound_files = _folder_matches_asset(sound_asset, sound_dir, SOUND_SUFFIXES) if sound_asset else None
+    filter_files = (
+        _folder_matches_asset(filter_asset, output_dir, {".filter"}) if filter_asset else None
+    )
+    if (sound_asset and sound_files is None) or (filter_asset and filter_files is None):
+        work = Path(tempfile.mkdtemp(prefix="poong-restore-"))
+        try:
+            if sound_asset and sound_files is None:
+                archive = work / SOUNDS_NAME
+                _download(sound_asset, archive, progress, 6, 28, "사운드를 받는 중")
+                copied_sounds = _extract_sounds(archive, sound_dir, progress)
+                sound_files = _hashes_for(sound_dir, copied_sounds)
+            if filter_asset and filter_files is None:
+                archive = work / FILTERS_NAME
+                _download(filter_asset, archive, progress, 30, 46, "풍필터를 받는 중")
+                copied_filters = _extract_filters(archive, output_dir, progress)
+                filter_files = _hashes_for(output_dir, copied_filters)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    marker = {"release": latest}
+    if sound_asset:
+        marker["soundsDigest"] = _digest(sound_asset)
+        if sound_files:
+            marker["soundFiles"] = sound_files
+    if filter_asset:
+        marker["filtersDigest"] = _digest(filter_asset)
+        if filter_files:
+            marker["filterFiles"] = filter_files
+    write_installed(marker)
+    return {
+        "release": latest,
+        "sounds": copied_sounds,
+        "filters": copied_filters,
+    }
+
+
 def apply_package_update(settings: dict, progress=None) -> dict:
     _progress(progress, 2, "최신 릴리즈를 확인하는 중")
     release = fetch_latest_release()
@@ -203,13 +253,16 @@ def apply_package_update(settings: dict, progress=None) -> dict:
             _download(exe_asset, target, progress, 74, 94, "업데이터를 받는 중")
             downloaded_exe = str(_store_exe(target))
             restart = schedule_exe_replace(Path(downloaded_exe))
-        write_installed(
-            {
-                "release": latest,
-                "soundsDigest": _digest(sound_asset) if sound_asset else "",
-                "filtersDigest": _digest(filter_asset) if filter_asset else "",
-            }
-        )
+        marker = {
+            "release": latest,
+            "soundsDigest": _digest(sound_asset) if sound_asset else "",
+            "filtersDigest": _digest(filter_asset) if filter_asset else "",
+        }
+        if copied_sounds:
+            marker["soundFiles"] = _hashes_for(Path(settings["soundDir"]), copied_sounds)
+        if copied_filters:
+            marker["filterFiles"] = _hashes_for(Path(settings["outputDir"]), copied_filters)
+        write_installed(marker)
         _progress(progress, 100, "프로그램과 사운드 업데이트를 마쳤습니다")
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -246,7 +299,7 @@ def _asset_update_needed(
 
 def _stored_files_present(files: object, dest: Path) -> bool:
     if not isinstance(files, dict) or not files:
-        return True
+        return False
     if not dest.is_dir():
         return False
     for name, digest in files.items():
@@ -351,7 +404,18 @@ def read_installed() -> dict:
 def write_installed(data: dict) -> None:
     path = settings_path().parent / PACKAGE_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    current = read_installed()
+    current.update(data)
+    path.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _hashes_for(folder: Path, names: list[str]) -> dict[str, str]:
+    hashes: dict[str, str] = {}
+    for name in names:
+        target = folder / name
+        if target.is_file():
+            hashes[name] = hashlib.sha256(target.read_bytes()).hexdigest()
+    return hashes
 
 
 def schedule_exe_replace(new_exe: Path) -> bool:

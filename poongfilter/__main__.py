@@ -11,6 +11,7 @@ from pathlib import Path
 from .demo import write_demo
 from .generate import update
 from .paths import load_settings, save_settings
+from .release import restore_missing_assets
 from .server import STATE, serve
 
 
@@ -42,6 +43,14 @@ def main(argv: list[str] | None = None) -> int:
         online = Path(args.online_dir or settings["onlineDir"])
         sound = Path(args.sound_dir or settings["soundDir"])
         output = Path(args.output_dir or settings["outputDir"])
+        restore_missing_assets(
+            {
+                **settings,
+                "onlineDir": str(online),
+                "soundDir": str(sound),
+                "outputDir": str(output),
+            }
+        )
         result = update(
             online,
             [output, Path(settings["gameDir"]), sound],

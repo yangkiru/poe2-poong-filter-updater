@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .blocks import transfer_sounds
-from .generate import _header, _sound_donor, scan
+from .generate import _header, _sound_donor, load_pack_templates, scan
 from .online import fubgun_label_for_name, looks_like_filter, parse_header, safe_filename
 from .remote import DATA_URL
 from .textio import read_filter_text, write_filter_text
@@ -39,7 +39,8 @@ def apply_custom_filter(settings: dict, raw: str) -> dict:
         [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
         Path(settings["soundDir"]),
     )
-    packs = [item.pack for item in scanned.existing if item.pack]
+    donors = list(scanned.existing) or load_pack_templates()
+    packs = [item.pack for item in donors if item.pack]
     packs = list(dict.fromkeys(packs))
     if not packs:
         raise ValueError("소리를 가져올 풍필터가 없습니다. 풍1 - 4-VERY-STRICT.filter 같은 파일을 두세요.")
@@ -52,7 +53,7 @@ def apply_custom_filter(settings: dict, raw: str) -> dict:
     warnings: list[str] = []
     results: list[dict] = []
     for pack in packs:
-        donor = _sound_donor(pack, scanned.existing)
+        donor = _sound_donor(pack, donors)
         if donor is None:
             warnings.append(f"{pack}: 소리를 가져올 풍필터가 없습니다.")
             continue

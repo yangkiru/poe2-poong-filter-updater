@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .blocks import transfer_sounds
-from .local import ExistingFilter, scan_existing_filters
+from .local import ExistingFilter, _read_existing, scan_existing_filters
 from .online import (
     OnlineFilter,
     canonical_fubgun_label,
@@ -16,6 +16,7 @@ from .online import (
     is_fubgun_name,
     scan_online_filters,
 )
+from .paths import settings_path
 from .textio import write_filter_text
 
 MANIFEST_NAME = ".poongfilter-manifest.json"
@@ -44,9 +45,20 @@ class UpdateResult:
 def scan(online_dir: Path, existing_dirs: list[Path], sound_dir: Path | None = None) -> ScanResult:
     filters, filter_warnings = scan_online_filters(online_dir)
     existing, existing_warnings = scan_existing_filters(existing_dirs)
+    if existing:
+        remember_pack_templates(existing)
+    sources = existing or load_pack_templates()
+    if not existing and sources:
+        existing_warnings = [
+            warning
+            for warning in existing_warnings
+            if "기존 필터가 없습니다" not in warning
+        ]
     planned: list[dict] = []
     skipped: list[str] = []
     warnings = filter_warnings + existing_warnings
+    if not existing and sources:
+        warnings.append("기존 풍필터가 없어 이전에 쓰던 사운드 묶음으로 다시 만듭니다.")
 
     for item in existing:
         matched = match_online(item, filters)
@@ -67,7 +79,7 @@ def scan(online_dir: Path, existing_dirs: list[Path], sound_dir: Path | None = N
                 "created": False,
             }
         )
-    planned.extend(_missing_local_plans(filters, existing, planned))
+    planned.extend(_missing_local_plans(filters, sources, planned))
     if sound_dir is not None:
         warnings.extend(_missing_sounds(existing, sound_dir, existing_dirs))
     return ScanResult(filters, existing, warnings, skipped, planned)
@@ -115,7 +127,7 @@ def _packs(existing: list[ExistingFilter]) -> list[str]:
     for item in existing:
         if item.pack and item.pack not in packs:
             packs.append(item.pack)
-    return packs or ["풍1"]
+    return packs
 
 
 def _sound_donor(pack: str, existing: list[ExistingFilter]) -> ExistingFilter | None:
@@ -169,8 +181,8 @@ def update(
     warnings = list(scanned.warnings) + list(scanned.skipped)
     if not scanned.filters:
         warnings.append("적용할 온라인 필터가 없습니다. 게임을 한 번 실행해 필터를 받은 뒤 다시 시도하세요.")
-    if not scanned.existing:
-        warnings.append("사운드 링크가 있는 기존 필터가 없어, 받은 온라인 필터로 풍필터를 새로 만듭니다.")
+    if not scanned.existing and not scanned.planned:
+        warnings.append("사운드 링크가 있는 기존 필터가 없어 풍필터를 다시 만들 수 없습니다.")
     if not scanned.planned:
         if progress:
             progress(100, "만들 필터가 없습니다")
@@ -181,7 +193,8 @@ def update(
     written: list[str] = []
     unchanged: list[str] = []
     produced: list[str] = []
-    by_name = {item.file_name: item for item in scanned.existing}
+    donors = list(scanned.existing) or load_pack_templates()
+    by_name = {item.file_name: item for item in donors}
     by_source = {item.file_name: item for item in scanned.filters}
     total = max(len(scanned.planned), 1)
 
@@ -295,6 +308,73 @@ def _write_manifest(output_dir: Path, files: list[str]) -> None:
     path = output_dir / MANIFEST_NAME
     payload = {"files": files, "updated": datetime.now(timezone.utc).isoformat()}
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def template_dir() -> Path:
+    return settings_path().parent / "pack-templates"
+
+
+def remember_pack_templates(existing: list[ExistingFilter]) -> None:
+    folder = template_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    best: dict[str, ExistingFilter] = {}
+    for item in existing:
+        if not item.pack or not item.links:
+            continue
+        previous = best.get(item.pack)
+        if previous is None or (len(item.links), item.mtime, item.file_name) > (
+            len(previous.links),
+            previous.mtime,
+            previous.file_name,
+        ):
+            best[item.pack] = item
+    packs = []
+    index_path = folder / "packs.json"
+    if index_path.is_file():
+        try:
+            saved = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            saved = []
+        if isinstance(saved, list):
+            packs = [str(item) for item in saved if isinstance(item, str)]
+    for pack, item in best.items():
+        target = folder / _template_file(pack)
+        if not target.is_file() or target.read_text(encoding="utf-8") != item.text:
+            target.write_text(item.text, encoding="utf-8")
+        if pack not in packs:
+            packs.append(pack)
+    index_path.write_text(json.dumps(packs, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_pack_templates() -> list[ExistingFilter]:
+    folder = template_dir()
+    if not folder.is_dir():
+        return []
+    warnings: list[str] = []
+    found: list[ExistingFilter] = []
+    index_path = folder / "packs.json"
+    names: list[str] = []
+    if index_path.is_file():
+        try:
+            saved = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            saved = []
+        if isinstance(saved, list):
+            names = [str(item) for item in saved if isinstance(item, str)]
+    paths = [folder / _template_file(pack) for pack in names] if names else sorted(folder.glob("*.filter"))
+    for path in paths:
+        if not path.is_file():
+            continue
+        item = _read_existing(path, warnings)
+        if item is None:
+            continue
+        found.append(item)
+    return found
+
+
+def _template_file(pack: str) -> str:
+    cleaned = "".join(ch if ch not in '<>:"/\\|?*' else "_" for ch in pack).strip() or "pack"
+    return f"{cleaned}.filter"
 
 
 def _unique(items: list[str]) -> list[str]:

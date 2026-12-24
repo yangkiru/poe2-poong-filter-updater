@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from poongfilter.blocks import transfer_sounds
 from poongfilter.custom import apply_custom_filter, filter_id_from_input, resolve_filter
@@ -74,8 +75,12 @@ class GenerateTests(unittest.TestCase):
             )
         (self.root / "풍1-3.mp3").write_bytes(b"ID3")
         (self.root / "풍1-1.mp3").write_bytes(b"ID3")
+        self.templates = self.root / "pack-templates"
+        self.template_patch = patch("poongfilter.generate.template_dir", return_value=self.templates)
+        self.template_patch.start()
 
     def tearDown(self) -> None:
+        self.template_patch.stop()
         self.tmp.cleanup()
 
     def test_reads_official_name_from_hashed_file(self) -> None:
@@ -320,6 +325,28 @@ class GenerateTests(unittest.TestCase):
         text = target.read_text(encoding="utf-8")
         self.assertIn('CustomAlertSound "새소리.mp3" 240', text)
         self.assertTrue((self.root / "새소리.mp3").is_file())
+
+    def test_deleted_filters_are_rebuilt_for_every_saved_pack(self) -> None:
+        (self.root / "풍2 - 4-VERY-STRICT.filter").write_text(
+            EXISTING.format(name="NeverSink-4verystr-PoE2", strictness="4-VERY-STRICT").replace("풍1-", "풍2-"),
+            encoding="utf-8",
+        )
+        (self.root / "풍3 - 4-VERY-STRICT.filter").write_text(
+            EXISTING.format(name="NeverSink-4verystr-PoE2", strictness="4-VERY-STRICT").replace("풍1-", "풍3-"),
+            encoding="utf-8",
+        )
+        scan(self.online, [self.root], self.root)
+        for path in self.root.glob("풍*.filter"):
+            path.unlink()
+        result = update(self.online, [self.root], self.root, self.root)
+        written = set(result.written)
+        self.assertIn("풍1 - 5-UBER-STRICT.filter", written)
+        self.assertIn("풍2 - 4-VERY-STRICT.filter", written)
+        self.assertIn("풍3 - 3-STRICT.filter", written)
+        self.assertIn("풍2 - 5-UBER-STRICT.filter", written)
+        text = (self.root / "풍3 - 5-UBER-STRICT.filter").read_text(encoding="utf-8")
+        self.assertIn('CustomAlertSound "풍3-3.mp3" 280', text)
+        self.assertNotIn('CustomAlertSound "풍1-3.mp3" 280', text)
 
     def test_downloaded_filter_without_local_poong_needs_update(self) -> None:
         missing_local = compare_versions("1.0.2.2026.356.21", "1.0.2.2026.356.21", [])

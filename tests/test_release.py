@@ -12,6 +12,7 @@ from poongfilter.release import (
     is_newer,
     package_state,
     parse_author_link,
+    restore_missing_assets,
     version_key,
 )
 
@@ -104,14 +105,14 @@ class ReleaseTests(unittest.TestCase):
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             settings_file = root / "settings.json"
             release = {
-                "tag": "1.2.0",
-                "name": "1.2.0",
+                "tag": "1.2.1",
+                "name": "1.2.1",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.0/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -148,14 +149,99 @@ class ReleaseTests(unittest.TestCase):
             archive.write_bytes(buffer.getvalue())
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             release = {
-                "tag": "1.2.0",
-                "name": "1.2.0",
+                "tag": "1.2.1",
+                "name": "1.2.1",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.0/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
+                        "size": archive.stat().st_size,
+                        "digest": digest,
+                    }
+                ],
+            }
+
+            def fake_download(asset, dest, progress, start, end, label):
+                dest.write_bytes(archive.read_bytes())
+
+            with (
+                patch("poongfilter.release.settings_path", return_value=root / "settings.json"),
+                patch("poongfilter.release.fetch_latest_release", return_value=release),
+                patch("poongfilter.release.fetch_author_link", return_value=""),
+                patch("poongfilter.release._download", side_effect=fake_download),
+                patch("poongfilter.release._CACHE", {"at": 0.0, "release": None, "link": ""}),
+            ):
+                state = package_state({"soundDir": str(sound_dir), "outputDir": str(sound_dir)})
+            self.assertTrue(state["soundUpdate"])
+
+    def test_missing_sounds_are_restored_from_release(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            sound_dir = root / "sounds"
+            sound_dir.mkdir()
+            archive = root / "sounds.zip"
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as zipped:
+                zipped.writestr("mario-1.mp3", b"one")
+                zipped.writestr("002-s1.mp3", b"two")
+            archive.write_bytes(buffer.getvalue())
+            digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+            release = {
+                "tag": "1.2.1",
+                "name": "1.2.1",
+                "publishedAt": "",
+                "htmlUrl": "",
+                "assets": [
+                    {
+                        "name": "sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
+                        "size": archive.stat().st_size,
+                        "digest": digest,
+                    }
+                ],
+            }
+
+            def fake_download(asset, dest, progress, start, end, label):
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(archive.read_bytes())
+
+            with (
+                patch("poongfilter.release.settings_path", return_value=root / "settings.json"),
+                patch("poongfilter.release.fetch_latest_release", return_value=release),
+                patch("poongfilter.release._download", side_effect=fake_download),
+            ):
+                result = restore_missing_assets({"soundDir": str(sound_dir), "outputDir": str(sound_dir)})
+                again = restore_missing_assets({"soundDir": str(sound_dir), "outputDir": str(sound_dir)})
+            self.assertEqual(sorted(result["sounds"]), ["002-s1.mp3", "mario-1.mp3"])
+            self.assertEqual((sound_dir / "mario-1.mp3").read_bytes(), b"one")
+            self.assertEqual(again["sounds"], [])
+
+    def test_digest_marker_without_files_needs_update_when_sounds_are_gone(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            sound_dir = root / "sounds"
+            sound_dir.mkdir()
+            archive = root / "sounds.zip"
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as zipped:
+                zipped.writestr("풍1-3.mp3", b"same-sound")
+            archive.write_bytes(buffer.getvalue())
+            digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+            (root / ".poong-package.json").write_text(
+                '{"release": "1.2.1", "soundsDigest": "%s", "filtersDigest": ""}' % digest,
+                encoding="utf-8",
+            )
+            release = {
+                "tag": "1.2.1",
+                "name": "1.2.1",
+                "publishedAt": "",
+                "htmlUrl": "",
+                "assets": [
+                    {
+                        "name": "sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -193,14 +279,14 @@ class ReleaseTests(unittest.TestCase):
                 encoding="utf-8",
             )
             release = {
-                "tag": "1.2.0",
-                "name": "1.2.0",
+                "tag": "1.2.1",
+                "name": "1.2.1",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.0/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.2.1/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }

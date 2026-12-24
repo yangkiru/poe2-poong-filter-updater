@@ -443,7 +443,7 @@ function renderResult(update) {
   if (update.written.length) lines.push(`<div class="card ok">새로 저장: ${update.written.map(escapeHtml).join(", ")}</div>`);
   if (update.unchanged.length) lines.push(`<div class="card">이미 최신: ${update.unchanged.map(escapeHtml).join(", ")}</div>`);
   if (update.removed.length) lines.push(`<div class="card">삭제한 이전 필터: ${update.removed.map(escapeHtml).join(", ")}</div>`);
-  if (update.copied.length) lines.push(`<div class="card">복사한 사운드: ${update.copied.map(escapeHtml).join(", ")}</div>`);
+  if (update.copied.length) lines.push(`<div class="card ok">다시 받은 사운드: ${update.copied.length}개</div>`);
   for (const warning of update.warnings) lines.push(`<div class="warn">${escapeHtml(warning)}</div>`);
   if (!update.written.length && !update.unchanged.length) {
     lines.push(empty("저장된 필터가 없습니다."));

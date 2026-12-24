@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .custom import apply_custom_filter
 from .generate import scan, update
-from .release import apply_package_update, package_state
+from .release import apply_package_update, package_state, restore_missing_assets
 from .sounds import connect_sound, list_filter_blocks
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
 from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url
@@ -165,6 +165,23 @@ def set_progress(percent: int, label: str, active: bool = True) -> None:
 
 
 def run_update(settings: dict) -> dict:
+    copied: list[str] = []
+    restore_warning = ""
+    try:
+        restored = restore_missing_assets(
+            settings,
+            progress=lambda percent, label: set_progress(percent, label),
+        )
+        copied = list(restored.get("sounds") or [])
+    except Exception as exc:  # noqa: BLE001
+        sound_dir = Path(settings["soundDir"])
+        has_sound = sound_dir.is_dir() and any(
+            path.is_file() and path.suffix.lower() in {".mp3", ".wav", ".ogg"}
+            for path in sound_dir.iterdir()
+        )
+        if not has_sound:
+            raise
+        restore_warning = f"사운드를 다시 받지 못했습니다: {exc}"
     result = update(
         Path(settings["onlineDir"]),
         [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
@@ -173,12 +190,15 @@ def run_update(settings: dict) -> dict:
         remove_stale=False,
         progress=lambda percent, label: set_progress(percent, label),
     )
+    warnings = list(result.warnings)
+    if restore_warning:
+        warnings.append(restore_warning)
     return {
         "written": result.written,
         "unchanged": result.unchanged,
         "removed": result.removed,
-        "copied": result.copied,
-        "warnings": result.warnings,
+        "copied": copied or result.copied,
+        "warnings": warnings,
         "planned": result.planned,
     }
 
