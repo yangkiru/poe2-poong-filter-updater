@@ -279,7 +279,7 @@ function startProgress() {
       const data = await api("/api/progress");
       setProgress(data.percent, data.label, data.active || data.percent < 100);
     } catch (error) {
-      els.progressLabel.textContent = "프로그램을 다시 시작하는 중";
+      els.progressLabel.textContent = "런처가 업데이트를 진행하는 중";
     }
   }, 250);
 }
@@ -659,8 +659,22 @@ async function runProgramUpdate(includeFilters) {
   try {
     await saveAndScan();
     const info = state.packageInfo || {};
+    if (info.programUpdate) {
+      setProgress(2, "런처가 업데이트를 진행하는 중", true);
+      try {
+        await api("/api/launcher-update", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ includeFilters: !!includeFilters }),
+        });
+      } catch (error) {
+        // 런처로 넘기는 동안 연결이 끊기면 다시 켜질 때까지 기다린다.
+      }
+      await waitForRestart();
+      return;
+    }
     let packageResult = null;
-    if (info.programUpdate || info.soundUpdate || info.filterUpdate) {
+    if (info.soundUpdate || info.filterUpdate) {
       const data = await api("/api/package-update", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -673,22 +687,6 @@ async function runProgramUpdate(includeFilters) {
     let update = null;
     if (includeFilters && state.versions && state.versions.poongUpdateNeeded) {
       update = await runFilterUpdate();
-    }
-    if (packageResult && packageResult.restart) {
-      stopProgress(false);
-      setProgress(100, "프로그램을 다시 시작하는 중", true);
-      showDone("프로그램을 다시 시작하는 중", "새 업데이터로 바꾼 뒤 화면을 새로고침합니다.");
-      try {
-        await api("/api/restart", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
-      } catch (error) {
-        // 다시 시작하는 동안 연결이 끊기면 서버가 돌아올 때까지 기다린다.
-      }
-      await waitForRestart();
-      return;
     }
     await refreshPackage();
     const parts = [];
@@ -716,16 +714,22 @@ async function runProgramUpdate(includeFilters) {
 
 async function waitForRestart() {
   const started = Date.now();
-  let sawDown = false;
-  while (Date.now() - started < 90000) {
+  let handedOff = false;
+  while (Date.now() - started < 300000) {
     try {
-      const response = await fetch("/api/progress", { cache: "no-store" });
-      if (sawDown && response.ok) {
-        window.location.reload();
-        return;
+      const response = await fetch("/api/session", { cache: "no-store" });
+      if (response.ok) {
+        const data = await response.json();
+        if (data.mode === "launcher") handedOff = true;
+        else if (handedOff && data.mode === "app") {
+          window.location.reload();
+          return;
+        }
+      } else {
+        handedOff = true;
       }
     } catch (error) {
-      sawDown = true;
+      handedOff = true;
     }
     await new Promise((resolve) => window.setTimeout(resolve, 400));
   }

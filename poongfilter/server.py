@@ -13,9 +13,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import __version__
 from .custom import apply_custom_filter
 from .generate import scan, update
-from .release import apply_package_update, package_state, restore_missing_assets, schedule_exe_replace
+from .launcher import can_hand_off, start_launcher
+from .release import apply_package_update, package_state, restore_missing_assets
 from .sounds import connect_sound, list_filter_blocks
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
 from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url
@@ -37,6 +39,7 @@ class AppState:
         self.pending_exe = ""
         self.host = "127.0.0.1"
         self.port = 43147
+        self.launcher = False
 
 
 STATE = AppState()
@@ -272,6 +275,12 @@ class Handler(BaseHTTPRequestHandler):
                 payload = dict(STATE.progress)
             self._send_json(200, payload)
             return
+        if parsed.path == "/api/session":
+            self._send_json(
+                200,
+                {"mode": "launcher" if STATE.launcher else "app", "version": __version__},
+            )
+            return
         if parsed.path == "/api/package":
             try:
                 payload = package_state(load_settings())
@@ -439,18 +448,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"package": payload, "scan": scanned, "settings": settings})
             return
 
-        if parsed.path == "/api/restart":
+        if parsed.path == "/api/launcher-update":
+            if not can_hand_off():
+                self._send_json(400, {"error": "실행 파일에서만 프로그램 업데이트를 할 수 있습니다."})
+                return
+            include_filters = bool((body or {}).get("includeFilters"))
             with STATE.lock:
-                pending = STATE.pending_exe
                 host = STATE.host
                 port = STATE.port
-            if not pending or not schedule_exe_replace(Path(pending), host, port):
-                self._send_json(400, {"error": "다시 시작할 업데이터가 없습니다."})
+            try:
+                start_launcher(host, port, include_filters)
+            except Exception:  # noqa: BLE001
+                self._send_json(500, {"error": "런처를 켜지 못했습니다"})
                 return
-            with STATE.lock:
-                STATE.restart = True
-                STATE.pending_exe = ""
-            self._send_json(200, {"restart": True})
+            self._send_json(200, {"launcher": True})
             try:
                 self.wfile.flush()
             except OSError:

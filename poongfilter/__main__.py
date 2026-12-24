@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .demo import write_demo
 from .generate import update
+from .launcher import clear_launcher_copy, run_launcher
 from .paths import load_settings, save_settings
 from .release import clear_leftover_exe, restore_missing_assets
 from .server import STATE, serve
@@ -25,8 +26,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sound-dir")
     parser.add_argument("--output-dir")
     parser.add_argument("--demo", action="store_true", help="미리보기용 샘플 폴더를 만들고 그 경로를 사용합니다.")
+    parser.add_argument("--launcher", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--target", help=argparse.SUPPRESS)
+    parser.add_argument("--wait-pid", action="append", type=int, default=[], help=argparse.SUPPRESS)
+    parser.add_argument("--include-filters", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.launcher:
+        if not args.target:
+            parser.error("--target이 필요합니다.")
+        return run_launcher(
+            Path(args.target),
+            args.host,
+            args.port,
+            list(args.wait_pid or []),
+            args.include_filters,
+        )
     clear_leftover_exe()
+    clear_launcher_copy()
 
     if args.demo:
         game = write_demo(Path.cwd() / "demo-data")

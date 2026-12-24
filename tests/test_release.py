@@ -6,13 +6,13 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+from poongfilter.launcher import clean_child_env, pid_alive, replace_program, wait_for_pids
 from poongfilter.release import (
     _extract,
     _fetch_release_page,
     is_newer,
     package_state,
     parse_author_link,
-    replace_script,
     restore_missing_assets,
     version_key,
 )
@@ -106,14 +106,14 @@ class ReleaseTests(unittest.TestCase):
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             settings_file = root / "settings.json"
             release = {
-                "tag": "1.3.7",
-                "name": "1.3.7",
+                "tag": "1.3.8",
+                "name": "1.3.8",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.7/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.8/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -150,14 +150,14 @@ class ReleaseTests(unittest.TestCase):
             archive.write_bytes(buffer.getvalue())
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             release = {
-                "tag": "1.3.7",
-                "name": "1.3.7",
+                "tag": "1.3.8",
+                "name": "1.3.8",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.7/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.8/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -190,14 +190,14 @@ class ReleaseTests(unittest.TestCase):
             archive.write_bytes(buffer.getvalue())
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             release = {
-                "tag": "1.3.7",
-                "name": "1.3.7",
+                "tag": "1.3.8",
+                "name": "1.3.8",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.7/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.8/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -231,18 +231,18 @@ class ReleaseTests(unittest.TestCase):
             archive.write_bytes(buffer.getvalue())
             digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
             (root / ".poong-package.json").write_text(
-                '{"release": "1.3.7", "soundsDigest": "%s", "filtersDigest": ""}' % digest,
+                '{"release": "1.3.8", "soundsDigest": "%s", "filtersDigest": ""}' % digest,
                 encoding="utf-8",
             )
             release = {
-                "tag": "1.3.7",
-                "name": "1.3.7",
+                "tag": "1.3.8",
+                "name": "1.3.8",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.7/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.8/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -280,14 +280,14 @@ class ReleaseTests(unittest.TestCase):
                 encoding="utf-8",
             )
             release = {
-                "tag": "1.3.7",
-                "name": "1.3.7",
+                "tag": "1.3.8",
+                "name": "1.3.8",
                 "publishedAt": "",
                 "htmlUrl": "",
                 "assets": [
                     {
                         "name": "sounds.zip",
-                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.7/sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.3.8/sounds.zip",
                         "size": archive.stat().st_size,
                         "digest": digest,
                     }
@@ -308,25 +308,35 @@ class ReleaseTests(unittest.TestCase):
             self.assertFalse(state["soundUpdate"])
             self.assertFalse(state["programUpdate"])
 
-    def test_replace_script_retries_and_restarts_without_a_side_file(self) -> None:
-        script = replace_script(
-            Path(r"C:\Users\me\AppData\Roaming\PoongFilterUpdater\updates\PoongFilterUpdater.exe"),
-            Path(r"C:\Users\me\Desktop\새 폴더\PoongFilterUpdater.exe"),
-            "127.0.0.1",
-            43147,
-            [15044, 39860],
+    def test_launcher_keeps_a_renamed_program_path(self) -> None:
+        env = clean_child_env(
+            {
+                "PATH": "keep",
+                "_PYI_APPLICATION_HOME_DIR": "drop",
+                "_MEIPASS2": "drop",
+                "KEEP": "1",
+            }
         )
-        self.assertIn("$waitIds = @(15044, 39860)", script)
-        self.assertIn("Copy-Item -LiteralPath $source -Destination $target -Force", script)
-        self.assertIn("C:\\Users\\me\\Desktop\\새 폴더\\PoongFilterUpdater.new.exe", script)
-        self.assertIn("--no-browser", script)
-        self.assertIn("--port", script)
-        self.assertIn("43147", script)
-        self.assertIn("cmd.exe", script)
-        self.assertIn("start \"\"", script)
-        self.assertNotIn("find ", script)
-        self.assertNotIn("tasklist", script)
-        self.assertNotIn("PoongFilterUpdater.new.exe' -Destination", script)
+        self.assertEqual(env["PATH"], "keep")
+        self.assertEqual(env["KEEP"], "1")
+        self.assertNotIn("_PYI_APPLICATION_HOME_DIR", env)
+        self.assertNotIn("_MEIPASS2", env)
+
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            source = root / "PoongFilterUpdater.exe"
+            target = root / "내필터.exe"
+            source.write_bytes(b"new-updater")
+            target.write_bytes(b"old-updater")
+            replace_program(source, target, timeout=2)
+            self.assertEqual(target.name, "내필터.exe")
+            self.assertEqual(target.read_bytes(), b"new-updater")
+            self.assertTrue(target.is_file())
+            self.assertFalse((root / "내필터.new.exe").exists())
+
+        missing = 2**31 - 3
+        self.assertFalse(pid_alive(missing))
+        wait_for_pids([missing], timeout=1)
 
 
 if __name__ == "__main__":

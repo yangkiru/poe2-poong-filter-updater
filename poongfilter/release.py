@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -425,61 +424,6 @@ def can_replace_running_exe(new_exe: Path) -> bool:
     return new_exe.is_file() and current != new_exe.resolve()
 
 
-def replace_script(new_exe: Path, current: Path, host: str, port: int, pids: list[int]) -> str:
-    leftover = current.with_name(current.stem + ".new.exe")
-    pid_list = ", ".join(str(pid) for pid in pids)
-    return "\r\n".join(
-        [
-            "$ErrorActionPreference = 'Stop'",
-            f"$waitIds = @({pid_list})",
-            f"$source = '{_ps_literal(new_exe)}'",
-            f"$target = '{_ps_literal(current)}'",
-            f"$leftover = '{_ps_literal(leftover)}'",
-            "$deadline = (Get-Date).AddSeconds(90)",
-            "foreach ($waitId in $waitIds) {",
-            "  while ((Get-Date) -lt $deadline) {",
-            "    $proc = Get-Process -Id $waitId -ErrorAction SilentlyContinue",
-            "    if (-not $proc) { break }",
-            "    if ($proc.ProcessName -ne 'PoongFilterUpdater') { break }",
-            "    Start-Sleep -Milliseconds 400",
-            "  }",
-            "}",
-            "$copied = $false",
-            "for ($i = 0; $i -lt 90; $i++) {",
-            "  try {",
-            "    Copy-Item -LiteralPath $source -Destination $target -Force",
-            "    $copied = $true",
-            "    break",
-            "  } catch {",
-            "    Start-Sleep -Milliseconds 400",
-            "  }",
-            "}",
-            "if (-not $copied) { exit 1 }",
-            "if (Test-Path -LiteralPath $leftover) { Remove-Item -LiteralPath $leftover -Force -ErrorAction SilentlyContinue }",
-            "$started = $false",
-            "$work = Split-Path -Parent $target",
-            f"$launch = 'start \"\" \"' + $target + '\" --no-browser --host {_ps_literal(host)} --port {int(port)}'",
-            "for ($i = 0; $i -lt 20; $i++) {",
-            "  try {",
-            "    Start-Process -FilePath \"$env:SystemRoot\\System32\\cmd.exe\" -WorkingDirectory $work -ArgumentList '/c', $launch -WindowStyle Hidden",
-            "    $started = $true",
-            "    break",
-            "  } catch {",
-            "    Start-Sleep -Milliseconds 400",
-            "  }",
-            "}",
-            "if (-not $started) { exit 1 }",
-            "Start-Sleep -Seconds 2",
-            "Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
-            "",
-        ]
-    )
-
-
-def _ps_literal(value: Path | str) -> str:
-    return str(value).replace("'", "''")
-
-
 def _process_image(pid: int) -> str:
     if os.name != "nt" or pid <= 0:
         return ""
@@ -497,39 +441,6 @@ def _process_image(pid: int) -> str:
         return buf.value
     finally:
         ctypes.windll.kernel32.CloseHandle(handle)
-
-
-def schedule_exe_replace(new_exe: Path, host: str = "127.0.0.1", port: int = 43147) -> bool:
-    if not can_replace_running_exe(new_exe):
-        return False
-    current = Path(sys.executable).resolve()
-    pids = [os.getpid()]
-    parent = os.getppid()
-    if parent and parent not in pids and Path(_process_image(parent)).resolve() == current:
-        pids.append(parent)
-    if not host or any(char in host for char in ' \t"&|<>'):
-        return False
-    script = Path(tempfile.gettempdir()) / "poongfilter-replace.ps1"
-    script.write_text(replace_script(new_exe.resolve(), current, host, int(port), pids), encoding="utf-8-sig")
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(  # noqa: S603 - 방금 받은 업데이터로 자기 자신만 교체한다
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-WindowStyle",
-            "Hidden",
-            "-File",
-            str(script),
-        ],
-        close_fds=True,
-        creationflags=flags,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    return True
 
 
 def clear_leftover_exe() -> None:
