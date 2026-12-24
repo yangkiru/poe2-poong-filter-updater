@@ -9,7 +9,13 @@ from poongfilter.sounds import connect_sound, list_filter_blocks
 from poongfilter.generate import scan, update
 from poongfilter.local import scan_existing_filters
 from poongfilter.online import parse_header, scan_online_filters
-from poongfilter.remote import compare_versions, online_filter_bytes, sync_tracked_online_filters
+from poongfilter.remote import (
+    TRACKED_FILTERS,
+    compare_versions,
+    online_filter_bytes,
+    recover_online_filters,
+    sync_tracked_online_filters,
+)
 
 
 ONLINE = """#name: {name}
@@ -402,18 +408,56 @@ class GenerateTests(unittest.TestCase):
                 raise ValueError("skip")
             return payload
 
+        cache = self.root / "online-filters"
         with patch("poongfilter.remote.fetch_filter_payload", side_effect=fake_fetch):
-            result = sync_tracked_online_filters(self.online)
+            result = sync_tracked_online_filters(self.online, cache_dir=cache)
         saved = self.online / "LnlDQocB"
         self.assertEqual(result["written"], ["LnlDQocB"])
         self.assertTrue(saved.is_file())
         text = saved.read_text(encoding="utf-8")
         self.assertIn("#filterVersion:1.0.9", text)
         self.assertTrue(text.endswith(body))
+        self.assertEqual((cache / "LnlDQocB").read_bytes(), saved.read_bytes())
         with patch("poongfilter.remote.fetch_filter_payload", side_effect=fake_fetch):
-            again = sync_tracked_online_filters(self.online)
+            again = sync_tracked_online_filters(self.online, cache_dir=cache)
         self.assertEqual(again["unchanged"], ["LnlDQocB"])
         self.assertEqual(again["written"], [])
+
+    def test_recover_restores_deleted_online_filter_from_cache(self) -> None:
+        body = "# VERSION: 1.0.9\n# TYPE: 0-SOFT\nShow\n\tClass Currency\n"
+        payload = {
+            "filter_name": "NeverSink-0toosoft-PoE2",
+            "filter": body,
+            "version": "1.0.9",
+            "lastValidVersion": "1.0.0c",
+            "realm": "poe2",
+            "type": "Normal",
+            "lastUpdated": "2026-12-17T04:57:28+0000",
+        }
+
+        def fake_fetch(filter_id: str) -> dict:
+            if filter_id != "LnlDQocB":
+                raise ValueError("skip")
+            return payload
+
+        cache = self.root / "online-filters"
+        with patch("poongfilter.remote.fetch_filter_payload", side_effect=fake_fetch):
+            sync_tracked_online_filters(self.online, cache_dir=cache)
+        saved = (self.online / "LnlDQocB").read_bytes()
+        (self.online / "LnlDQocB").unlink()
+        for filter_id, _official_name, _label in TRACKED_FILTERS:
+            if filter_id != "LnlDQocB" and not (self.online / filter_id).is_file():
+                write_online(self.online, filter_id, "placeholder", "CUSTOM")
+
+        def fail_fetch(filter_id: str) -> dict:
+            raise AssertionError(f"should not fetch {filter_id}")
+
+        with patch("poongfilter.remote.fetch_filter_payload", side_effect=fail_fetch):
+            recover_online_filters(self.online, cache_dir=cache)
+        restored = self.online / "LnlDQocB"
+        self.assertTrue(restored.is_file())
+        self.assertEqual(restored.read_bytes(), saved)
+        self.assertEqual((cache / "LnlDQocB").read_bytes(), saved)
 
 
 if __name__ == "__main__":

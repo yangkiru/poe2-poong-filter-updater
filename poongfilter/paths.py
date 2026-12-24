@@ -22,6 +22,10 @@ def settings_path() -> Path:
     return _settings_root() / APP_DIR_NAME / SETTINGS_NAME
 
 
+def online_cache_dir() -> Path:
+    return settings_path().parent / "online-filters"
+
+
 def documents_candidates() -> list[Path]:
     home = Path.home()
     found: list[Path] = []

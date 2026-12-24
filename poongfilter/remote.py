@@ -11,6 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .online import looks_like_filter, parse_header
+from .paths import online_cache_dir
 from .textio import read_filter_text
 
 TRACKED_FILTERS = (
@@ -127,8 +128,21 @@ def online_filter_bytes(payload: dict) -> bytes:
     return header.encode("utf-8") + body_bytes
 
 
-def sync_tracked_online_filters(online_dir: Path, progress=None) -> dict:
+def _write_bytes(path: Path, raw: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(raw)
+    tmp.replace(path)
+
+
+def _cache_dir(cache_dir: Path | None) -> Path:
+    return Path(cache_dir) if cache_dir is not None else online_cache_dir()
+
+
+def sync_tracked_online_filters(online_dir: Path, progress=None, cache_dir=None) -> dict:
     online_dir.mkdir(parents=True, exist_ok=True)
+    cache = _cache_dir(cache_dir)
+    cache.mkdir(parents=True, exist_ok=True)
     written: list[str] = []
     unchanged: list[str] = []
     warnings: list[str] = []
@@ -137,22 +151,63 @@ def sync_tracked_online_filters(online_dir: Path, progress=None) -> dict:
         if progress:
             progress(2 + int(18 * index / total), f"{official_name} 온라인 필터를 받는 중 ({index}/{total})")
         target = online_dir / filter_id
+        cached = cache / filter_id
         try:
             payload = fetch_filter_payload(filter_id)
             page_version = filter_version_from_payload(payload)
             if not page_version:
                 raise ValueError("페이지에서 filterVersion을 찾지 못했습니다.")
             if target.is_file() and _local_filter_version(target) == page_version:
+                if (not cached.is_file()) or _local_filter_version(cached) != page_version:
+                    _write_bytes(cached, target.read_bytes())
                 unchanged.append(filter_id)
                 continue
+            if cached.is_file() and _local_filter_version(cached) == page_version:
+                _write_bytes(target, cached.read_bytes())
+                written.append(filter_id)
+                continue
             raw = online_filter_bytes(payload)
-            tmp = target.with_name(target.name + ".tmp")
-            tmp.write_bytes(raw)
-            tmp.replace(target)
+            _write_bytes(cached, raw)
+            _write_bytes(target, raw)
             written.append(filter_id)
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError, ValueError, OSError) as exc:
             warnings.append(f"{official_name}: 온라인 필터를 받지 못했습니다 ({exc})")
     return {"written": written, "unchanged": unchanged, "warnings": warnings}
+
+
+def remember_online_filters(online_dir: Path, cache_dir=None) -> None:
+    cache = _cache_dir(cache_dir)
+    cache.mkdir(parents=True, exist_ok=True)
+    for filter_id, _official_name, _label in TRACKED_FILTERS:
+        source = online_dir / filter_id
+        cached = cache / filter_id
+        if source.is_file() and not cached.is_file():
+            try:
+                _write_bytes(cached, source.read_bytes())
+            except OSError:
+                continue
+
+
+def restore_online_filters(online_dir: Path, cache_dir=None) -> None:
+    remember_online_filters(online_dir, cache_dir)
+    cache = _cache_dir(cache_dir)
+    online_dir.mkdir(parents=True, exist_ok=True)
+    for filter_id, _official_name, _label in TRACKED_FILTERS:
+        target = online_dir / filter_id
+        cached = cache / filter_id
+        if not target.is_file() and cached.is_file():
+            try:
+                _write_bytes(target, cached.read_bytes())
+            except OSError:
+                continue
+
+
+def recover_online_filters(online_dir: Path, cache_dir=None) -> dict:
+    restore_online_filters(online_dir, cache_dir)
+    missing = [filter_id for filter_id, _official_name, _label in TRACKED_FILTERS if not (online_dir / filter_id).is_file()]
+    if missing:
+        return sync_tracked_online_filters(online_dir, cache_dir=cache_dir)
+    return {"written": [], "unchanged": [], "warnings": []}
 
 
 def _local_filter_version(path: Path) -> str:

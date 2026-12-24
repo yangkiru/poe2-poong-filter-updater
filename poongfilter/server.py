@@ -8,6 +8,7 @@ import os
 import string
 import subprocess
 import threading
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,7 +21,15 @@ from .launcher import can_hand_off, start_launcher
 from .release import apply_package_update, package_state, restore_missing_assets
 from .sounds import connect_sound, list_filter_blocks
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
-from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url, sync_tracked_online_filters
+from .remote import (
+    TRACKED_FILTERS,
+    compare_versions,
+    fetch_page_versions,
+    page_url,
+    recover_online_filters,
+    restore_online_filters,
+    sync_tracked_online_filters,
+)
 
 STATIC_DIR = static_dir()
 MAX_BODY = 64_000
@@ -56,6 +65,7 @@ def _latest(values: list[float]) -> str:
 
 
 def public_scan(settings: dict) -> dict:
+    restore_online_filters(Path(settings["onlineDir"]))
     result = scan(
         Path(settings["onlineDir"]),
         [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
@@ -102,6 +112,7 @@ def public_scan(settings: dict) -> dict:
 
 
 def neversink_status(settings: dict) -> dict:
+    restore_online_filters(Path(settings["onlineDir"]))
     scanned = scan(
         Path(settings["onlineDir"]),
         [Path(settings["outputDir"]), Path(settings["gameDir"]), Path(settings["soundDir"])],
@@ -265,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
                 last_update = STATE.last_update
                 last_error = STATE.last_error
             try:
+                recover_online_filters(Path(settings["onlineDir"]))
                 scanned = public_scan(settings)
             except Exception as exc:  # noqa: BLE001
                 self._send_json(500, {"error": f"검사에 실패했습니다: {exc}"})
@@ -586,10 +598,26 @@ class UpdaterServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
+def _restore_online_filters_loop() -> None:
+    while True:
+        try:
+            time.sleep(4)
+            with STATE.lock:
+                online_dir = Path(STATE.settings["onlineDir"])
+            restore_online_filters(online_dir)
+        except Exception:
+            continue
+
+
 def serve(host: str, port: int) -> ThreadingHTTPServer:
     STATE.settings = load_settings()
     STATE.host = host
     STATE.port = port
+    try:
+        restore_online_filters(Path(STATE.settings["onlineDir"]))
+    except Exception:
+        pass
+    threading.Thread(target=_restore_online_filters_loop, daemon=True).start()
     httpd = UpdaterServer((host, port), Handler)
     STATE.httpd = httpd
     return httpd
