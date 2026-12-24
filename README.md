@@ -43,3 +43,16 @@ Path of Exile 2에서 온라인 필터가 바뀌면, 기존 풍필터의 사운�
 - 사운드 파일은 게임 폴더에 있어야 게임에서 소리가 납니다. 프로그램 업데이트로 받은 사운드는 사운드 폴더에 저장됩니다.
 - 프로그램을 켜 둔 채로 프로그램 업데이트를 하면, 받은 뒤 프로그램이 다시 시작될 수 있습니다.
 - 필터 버전은 파일 안의 `filterVersion`을 봅니다. `1.0.0c` 같은 게임 버전은 보지 않습니다.
+
+## 사운드 및 필터 배포
+
+사운드나 풍필터를 배포할 때는 GitHub 웹에서 올리면 됩니다. 깃 명령은 필요하지 않습니다. 이 저장소에 쓰기 권한이 있는 GitHub 계정으로 로그인해야 합니다.
+
+저장소: [https://github.com/yangkiru/poe2-poong-filter-updater](https://github.com/yangkiru/poe2-poong-filter-updater)
+
+1. `sounds` 폴더에 mp3, wav, ogg 파일을 올립니다.
+2. 배포할 `.filter` 파일은 `filters` 폴더에 올립니다.
+3. 사운드는 `sounds.zip`, 필터는 `filters.zip`으로 직접 압축해도 됩니다.
+4. [릴리즈](https://github.com/yangkiru/poe2-poong-filter-updater/releases)의 최신 릴리즈에 그 압축 파일을 올립니다. 사용자가 **프로그램 업데이트**를 누르면 이 파일을 받습니다.
+
+게시글 주소가 바뀌면 이 문서 맨 위의 `게시글 링크:` 뒤에 새 주소를 적습니다. GitHub 메인과 프로그램 화면에 같이 보입니다.
