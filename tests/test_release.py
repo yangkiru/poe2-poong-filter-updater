@@ -22,6 +22,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(is_newer("1.1.0", "1.0.0"))
         self.assertFalse(is_newer("1.0.0", "1.1.0"))
         self.assertFalse(is_newer("1.1.0", "1.1.0"))
+        self.assertFalse(is_newer("1.1.0", "1.1.1"))
 
     def test_author_link(self) -> None:
         readme = "# 풍필터\n\n게시글 링크: https://example.com/poong\n"
@@ -66,6 +67,28 @@ class ReleaseTests(unittest.TestCase):
             self.assertTrue((dest / "풍1-3.mp3").is_file())
             self.assertFalse((dest / "notes.txt").exists())
 
+    def test_local_version_ahead_is_not_a_program_update(self) -> None:
+        release = {
+            "tag": "1.1.0",
+            "name": "1.1.0",
+            "publishedAt": "",
+            "htmlUrl": "",
+            "assets": [],
+        }
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            with (
+                patch("poongfilter.release.settings_path", return_value=root / "settings.json"),
+                patch("poongfilter.release.fetch_latest_release", return_value=release),
+                patch("poongfilter.release.fetch_author_link", return_value=""),
+                patch("poongfilter.release.__version__", "1.1.1"),
+                patch("poongfilter.release._CACHE", {"at": 0.0, "release": None, "link": ""}),
+            ):
+                state = package_state({"soundDir": str(root), "outputDir": str(root)})
+        self.assertFalse(state["programUpdate"])
+        self.assertTrue(state["localAhead"])
+        self.assertEqual(state["currentVersion"], "1.1.1")
+
     def test_current_sounds_are_not_an_update_without_marker(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
@@ -107,6 +130,7 @@ class ReleaseTests(unittest.TestCase):
             ):
                 state = package_state({"soundDir": str(sound_dir), "outputDir": str(sound_dir)})
             self.assertFalse(state["programUpdate"])
+            self.assertFalse(state["localAhead"])
             self.assertFalse(state["soundUpdate"])
             self.assertFalse(state["filterUpdate"])
             saved = (root / ".poong-package.json").read_text(encoding="utf-8")

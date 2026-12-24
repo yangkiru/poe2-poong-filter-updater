@@ -143,6 +143,7 @@ def package_state(settings: dict | None = None) -> dict:
     assets = {item["name"]: item for item in (release or {}).get("assets") or []}
     latest = (release or {}).get("tag") or ""
     program_update = is_newer(latest, __version__)
+    local_ahead = bool(latest) and version_key(__version__) > version_key(latest)
     sound_asset = assets.get(SOUNDS_NAME)
     filter_asset = assets.get(FILTERS_NAME)
     settings = settings or {}
@@ -158,6 +159,7 @@ def package_state(settings: dict | None = None) -> dict:
         "currentVersion": __version__,
         "latestVersion": latest,
         "programUpdate": program_update,
+        "localAhead": local_ahead,
         "soundUpdate": sound_update,
         "filterUpdate": filter_update,
         "hasSounds": bool(sound_asset),
