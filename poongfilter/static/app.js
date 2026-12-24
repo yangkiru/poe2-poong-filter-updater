@@ -105,13 +105,12 @@ function renderFollowLinks() {
   els.followLinks.innerHTML = TRACKED.map(([name, label, url]) => {
     const info = byName.get(name);
     const present = scanFilters.some((item) => item.officialName === name || item.strictness === label) || !!(info && info.localOnlineVersion);
-    const needed = info && (info.neverSinkUpdateNeeded || info.poongUpdateNeeded);
+    const needed = info && info.poongUpdateNeeded;
     const online = info ? (info.onlineVersion || (info.error ? "확인 실패" : "확인 중")) : "확인 중";
     const localOnline = info ? (info.localOnlineVersion || "없음") : "확인 중";
     const localPoong = info ? localPoongLabel(info.localPoongVersions) : "확인 중";
     let status = present ? "받아 둠" : "받아 두지 않음";
     if (info && info.error) status = present ? "받아 둠" : "버전 확인 실패";
-    else if (info && info.neverSinkUpdateNeeded) status = "온라인 필터 업데이트 필요";
     else if (info && info.poongUpdateNeeded) status = "풍필터 업데이트 필요";
     else if (info && info.onlineVersion) status = "최신";
     else if (!present) status = "받아 두지 않음";
@@ -131,14 +130,16 @@ function renderVersionNotice() {
   if (versions.filters.some((item) => item.error)) {
     lines.push(`<div class="warn">일부 필터 페이지의 버전을 읽지 못했습니다.</div>`);
   }
-  if (versions.neverSinkUpdateNeeded) {
-    lines.push(`<div class="warn">온라인 필터 업데이트가 필요합니다. 풍필터 업데이트를 누르면 페이지에서 받아 적용합니다.</div>`);
-  } else if (!versions.filters.some((item) => item.error)) {
+  const missingLocalOnline = versions.filters.some((item) => !item.localOnlineVersion);
+  const allLocalOnline = versions.filters.every((item) => item.localOnlineVersion);
+  if (!versions.filters.some((item) => item.error) && missingLocalOnline) {
+    lines.push(`<div class="card">로컬 온라인 필터가 없습니다.</div>`);
+  } else if (!versions.filters.some((item) => item.error) && allLocalOnline && !versions.neverSinkUpdateNeeded) {
     lines.push(`<div class="card ok">온라인 필터는 페이지 버전과 같습니다.</div>`);
   }
   if (versions.poongUpdateNeeded) {
     lines.push(`<div class="warn">풍필터 업데이트가 필요합니다. 풍필터 업데이트를 누르세요.</div>`);
-  } else if (!versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded) {
+  } else if (!versions.filters.some((item) => item.error)) {
     lines.push(`<div class="card ok">풍필터도 페이지 버전과 같습니다.</div>`);
   }
   els.versionNotice.innerHTML = lines.join("");
@@ -149,17 +150,14 @@ function loadAlert() {
   if (!versions) {
     return ["버전을 확인하지 못했습니다", "필터 페이지 버전을 읽지 못했습니다. 잠시 뒤 새로고침하세요."];
   }
-  if (versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded && !versions.poongUpdateNeeded) {
+  if (versions.filters.some((item) => item.error) && !versions.poongUpdateNeeded) {
     return ["일부 버전을 확인하지 못했습니다", "필터 페이지를 읽지 못한 항목이 있습니다. 필터 상태는 화면에서 확인하세요."];
   }
-  if (versions.neverSinkUpdateNeeded && versions.poongUpdateNeeded) {
-    return ["업데이트가 필요합니다", "풍필터 업데이트를 누르면 온라인 필터를 받아 적용합니다."];
-  }
-  if (versions.neverSinkUpdateNeeded) {
-    return ["온라인 필터 업데이트가 필요합니다", "풍필터 업데이트를 누르면 페이지에서 최신 온라인 필터를 받습니다."];
-  }
   if (versions.poongUpdateNeeded) {
-    return ["풍필터 업데이트가 필요합니다", "온라인 필터는 최신입니다. 풍필터 업데이트를 누르세요."];
+    return ["풍필터 업데이트가 필요합니다", "풍필터 업데이트를 누르세요."];
+  }
+  if (versions.filters.some((item) => !item.localOnlineVersion)) {
+    return ["확인했습니다", "풍필터는 페이지 버전과 같습니다. 로컬 온라인 필터가 없습니다."];
   }
   return ["확인했습니다", "온라인 필터와 풍필터는 페이지 버전과 같습니다."];
 }
@@ -402,10 +400,10 @@ function renderScan() {
     els.filters.innerHTML = scan.filters.map((item) => {
       const tracked = TRACKED.find(([name, label]) => item.officialName === name || item.strictness === label);
       const info = tracked && state.versions ? state.versions.filters.find((entry) => entry.officialName === tracked[0]) : null;
-      const needed = info && (info.neverSinkUpdateNeeded || info.poongUpdateNeeded);
+      const needed = info && info.poongUpdateNeeded;
       const checkedLatest = !!(info && info.onlineVersion && !info.error && !needed);
       const status = needed
-        ? (info.neverSinkUpdateNeeded ? "온라인 필터 업데이트 필요" : "풍필터 업데이트 필요")
+        ? "풍필터 업데이트 필요"
         : checkedLatest ? "최신" : "받아 둠";
       const tone = needed ? "needed" : checkedLatest ? "have" : "";
       return `
