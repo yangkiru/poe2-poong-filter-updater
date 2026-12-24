@@ -121,7 +121,7 @@ def _fetch_release_api() -> dict:
     }
 
 
-def package_state() -> dict:
+def package_state(settings: dict | None = None) -> dict:
     release = None
     error = ""
     author_link = ""
@@ -145,16 +145,15 @@ def package_state() -> dict:
     program_update = is_newer(latest, __version__)
     sound_asset = assets.get(SOUNDS_NAME)
     filter_asset = assets.get(FILTERS_NAME)
-    sound_update = bool(sound_asset) and (
-        installed.get("soundsDigest") != _digest(sound_asset) or installed.get("release") != latest
+    settings = settings or {}
+    sound_dir = Path(str(settings.get("soundDir") or ""))
+    output_dir = Path(str(settings.get("outputDir") or ""))
+    sound_update = _asset_update_needed(sound_asset, installed, "soundsDigest", "soundFiles", sound_dir, SOUND_SUFFIXES)
+    filter_update = _asset_update_needed(
+        filter_asset, installed, "filtersDigest", "filterFiles", output_dir, {".filter"}
     )
-    filter_update = bool(filter_asset) and (
-        installed.get("filtersDigest") != _digest(filter_asset) or installed.get("release") != latest
-    )
-    if sound_asset and not installed.get("soundsDigest"):
-        sound_update = True
-    if filter_asset and not installed.get("filtersDigest"):
-        filter_update = True
+    if latest and not sound_update and not filter_update:
+        _remember_release(latest)
     return {
         "currentVersion": __version__,
         "latestVersion": latest,
@@ -220,6 +219,120 @@ def apply_package_update(settings: dict, progress=None) -> dict:
         "restart": restart,
         "programUpdate": is_newer(latest, __version__),
     }
+
+
+def _asset_update_needed(
+    asset: dict | None,
+    installed: dict,
+    digest_key: str,
+    files_key: str,
+    dest: Path,
+    suffixes: set[str],
+) -> bool:
+    if not asset:
+        return False
+    current = _digest(asset)
+    recorded = str(installed.get(digest_key) or "")
+    if recorded and recorded == current and _stored_files_present(installed.get(files_key), dest):
+        return False
+    matched = _folder_matches_asset(asset, dest, suffixes)
+    if matched:
+        _store_asset_marker(digest_key, files_key, current, matched)
+        return False
+    return True
+
+
+def _stored_files_present(files: object, dest: Path) -> bool:
+    if not isinstance(files, dict) or not files:
+        return True
+    if not dest.is_dir():
+        return False
+    for name, digest in files.items():
+        if not isinstance(name, str) or not name or Path(name).name != name:
+            return False
+        target = dest / name
+        if not target.is_file() or not _inside(dest, target):
+            return False
+        if hashlib.sha256(target.read_bytes()).hexdigest() != str(digest):
+            return False
+    return True
+
+
+def _folder_matches_asset(asset: dict, dest: Path, suffixes: set[str]) -> dict[str, str] | None:
+    if not dest.is_dir():
+        return None
+    try:
+        archive = _cached_archive(asset)
+        return _folder_matches_archive(archive, dest, suffixes)
+    except (OSError, ValueError, urllib.error.URLError, TimeoutError, zipfile.BadZipFile, json.JSONDecodeError):
+        return None
+
+
+def _folder_matches_archive(archive: Path, dest: Path, suffixes: set[str]) -> dict[str, str] | None:
+    hashes: dict[str, str] = {}
+    with zipfile.ZipFile(archive) as zipped:
+        for item in zipped.infolist():
+            if item.is_dir():
+                continue
+            raw_name = item.filename.replace("\\", "/")
+            if raw_name.startswith("/") or ".." in Path(raw_name).parts:
+                return None
+            name = Path(raw_name).name
+            if not name or name.startswith(".") or Path(name).suffix.lower() not in suffixes:
+                continue
+            target = dest / name
+            if not target.is_file() or not _inside(dest, target):
+                return None
+            data = zipped.read(item)
+            if target.read_bytes() != data:
+                return None
+            hashes[name] = hashlib.sha256(data).hexdigest()
+    return hashes or None
+
+
+def _cached_archive(asset: dict) -> Path:
+    folder = settings_path().parent / "cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    digest = _digest(asset).replace(":", "-").replace("/", "-").replace("\\", "-")
+    path = folder / f"{asset.get('name') or 'asset'}.{digest}"
+    if path.is_file() and _archive_matches_asset(path, asset):
+        return path
+    _download(asset, path, None, 0, 0, "")
+    if not _archive_matches_asset(path, asset):
+        path.unlink(missing_ok=True)
+        raise ValueError(f"{asset.get('name')} 확인값이 릴리즈와 다릅니다.")
+    return path
+
+
+def _archive_matches_asset(path: Path, asset: dict) -> bool:
+    if not path.is_file():
+        return False
+    size = int(asset.get("size") or 0)
+    if size and path.stat().st_size != size:
+        return False
+    digest = str(asset.get("digest") or "")
+    if digest.startswith("sha256:"):
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual != digest.split(":", 1)[1]:
+            return False
+    return True
+
+
+def _store_asset_marker(digest_key: str, files_key: str, digest: str, files: dict[str, str]) -> None:
+    data = read_installed()
+    data[digest_key] = digest
+    data[files_key] = files
+    write_installed(data)
+
+
+def _remember_release(latest: str) -> None:
+    data = read_installed()
+    if data.get("release") == latest:
+        return
+    if not data.get("soundsDigest") and not data.get("filtersDigest"):
+        return
+    data["release"] = latest
+    write_installed(data)
 
 
 def read_installed() -> dict:

@@ -194,18 +194,17 @@ function packageLines() {
   return lines.join("\n");
 }
 
-function needsLaunchUpdate() {
+function packageNeedsUpdate() {
   const info = state.packageInfo || {};
-  const versions = state.versions || {};
-  return !!(info.programUpdate || info.soundUpdate || info.filterUpdate || versions.poongUpdateNeeded);
+  return !!(info.programUpdate || info.soundUpdate || info.filterUpdate);
 }
 
 function showLoadAlert() {
   if (state.loadAlertShown) return;
   state.loadAlertShown = true;
-  els.updateTitle.textContent = needsLaunchUpdate() ? "업데이트가 필요합니다" : "업데이트를 확인했습니다";
+  els.updateTitle.textContent = packageNeedsUpdate() ? "업데이트가 필요합니다" : "업데이트를 확인했습니다";
   els.updateBody.textContent = packageLines();
-  els.updateNow.disabled = !needsLaunchUpdate();
+  els.updateNow.disabled = !packageNeedsUpdate();
   if (!els.updateDialog.open) els.updateDialog.showModal();
 }
 
@@ -213,13 +212,15 @@ function renderPackage() {
   const info = state.packageInfo;
   if (!info) {
     els.programVersion.textContent = "프로그램 확인 실패";
-    els.programUpdateBtn.disabled = true;
+    els.programUpdateBtn.hidden = true;
     return;
   }
   els.programVersion.textContent = info.latestVersion
     ? `프로그램 ${info.currentVersion} · 최신 ${info.latestVersion}`
     : `프로그램 ${info.currentVersion}`;
-  els.programUpdateBtn.disabled = !(info.programUpdate || info.soundUpdate || info.filterUpdate);
+  const packageUpdate = !!(info.programUpdate || info.soundUpdate || info.filterUpdate);
+  els.programUpdateBtn.hidden = !packageUpdate;
+  els.programUpdateBtn.disabled = !packageUpdate;
   if (info.authorLink) {
     els.authorLink.hidden = false;
     els.authorLink.href = info.authorLink;

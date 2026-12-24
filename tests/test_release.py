@@ -1,10 +1,19 @@
+import hashlib
 import io
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
-from poongfilter.release import _extract, _fetch_release_page, is_newer, parse_author_link, version_key
+from poongfilter.release import (
+    _extract,
+    _fetch_release_page,
+    is_newer,
+    package_state,
+    parse_author_link,
+    version_key,
+)
 
 
 class ReleaseTests(unittest.TestCase):
@@ -56,6 +65,137 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(written, ["풍1-3.mp3"])
             self.assertTrue((dest / "풍1-3.mp3").is_file())
             self.assertFalse((dest / "notes.txt").exists())
+
+    def test_current_sounds_are_not_an_update_without_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            sound_dir = root / "sounds"
+            sound_dir.mkdir()
+            payload = b"same-sound"
+            (sound_dir / "풍1-3.mp3").write_bytes(payload)
+            archive = root / "sounds.zip"
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as zipped:
+                zipped.writestr("풍1-3.mp3", payload)
+            archive.write_bytes(buffer.getvalue())
+            digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+            settings_file = root / "settings.json"
+            release = {
+                "tag": "1.1.0",
+                "name": "1.1.0",
+                "publishedAt": "",
+                "htmlUrl": "",
+                "assets": [
+                    {
+                        "name": "sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.1.0/sounds.zip",
+                        "size": archive.stat().st_size,
+                        "digest": digest,
+                    }
+                ],
+            }
+
+            def fake_download(asset, dest, progress, start, end, label):
+                dest.write_bytes(archive.read_bytes())
+
+            with (
+                patch("poongfilter.release.settings_path", return_value=settings_file),
+                patch("poongfilter.release.fetch_latest_release", return_value=release),
+                patch("poongfilter.release.fetch_author_link", return_value=""),
+                patch("poongfilter.release._download", side_effect=fake_download),
+                patch("poongfilter.release._CACHE", {"at": 0.0, "release": None, "link": ""}),
+            ):
+                state = package_state({"soundDir": str(sound_dir), "outputDir": str(sound_dir)})
+            self.assertFalse(state["programUpdate"])
+            self.assertFalse(state["soundUpdate"])
+            self.assertFalse(state["filterUpdate"])
+            saved = (root / ".poong-package.json").read_text(encoding="utf-8")
+            self.assertIn(digest, saved)
+
+    def test_missing_sound_file_needs_update(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            sound_dir = root / "sounds"
+            sound_dir.mkdir()
+            archive = root / "sounds.zip"
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as zipped:
+                zipped.writestr("풍1-3.mp3", b"same-sound")
+            archive.write_bytes(buffer.getvalue())
+            digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+            release = {
+                "tag": "1.1.0",
+                "name": "1.1.0",
+                "publishedAt": "",
+                "htmlUrl": "",
+                "assets": [
+                    {
+                        "name": "sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.1.0/sounds.zip",
+                        "size": archive.stat().st_size,
+                        "digest": digest,
+                    }
+                ],
+            }
+
+            def fake_download(asset, dest, progress, start, end, label):
+                dest.write_bytes(archive.read_bytes())
+
+            with (
+                patch("poongfilter.release.settings_path", return_value=root / "settings.json"),
+                patch("poongfilter.release.fetch_latest_release", return_value=release),
+                patch("poongfilter.release.fetch_author_link", return_value=""),
+                patch("poongfilter.release._download", side_effect=fake_download),
+                patch("poongfilter.release._CACHE", {"at": 0.0, "release": None, "link": ""}),
+            ):
+                state = package_state({"soundDir": str(sound_dir), "outputDir": str(sound_dir)})
+            self.assertTrue(state["soundUpdate"])
+
+    def test_size_marker_does_not_force_update_when_files_match(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            sound_dir = root / "sounds"
+            sound_dir.mkdir()
+            payload = b"same-sound"
+            (sound_dir / "풍1-3.mp3").write_bytes(payload)
+            archive = root / "sounds.zip"
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as zipped:
+                zipped.writestr("풍1-3.mp3", payload)
+            archive.write_bytes(buffer.getvalue())
+            digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+            (root / ".poong-package.json").write_text(
+                '{"release": "1.0.0", "soundsDigest": "size:%d", "filtersDigest": ""}' % archive.stat().st_size,
+                encoding="utf-8",
+            )
+            release = {
+                "tag": "1.1.0",
+                "name": "1.1.0",
+                "publishedAt": "",
+                "htmlUrl": "",
+                "assets": [
+                    {
+                        "name": "sounds.zip",
+                        "url": "https://github.com/yangkiru/poe2-poong-filter-updater/releases/download/1.1.0/sounds.zip",
+                        "size": archive.stat().st_size,
+                        "digest": digest,
+                    }
+                ],
+            }
+
+            def fake_download(asset, dest, progress, start, end, label):
+                dest.write_bytes(archive.read_bytes())
+
+            with (
+                patch("poongfilter.release.settings_path", return_value=root / "settings.json"),
+                patch("poongfilter.release.fetch_latest_release", return_value=release),
+                patch("poongfilter.release.fetch_author_link", return_value=""),
+                patch("poongfilter.release._download", side_effect=fake_download),
+                patch("poongfilter.release._CACHE", {"at": 0.0, "release": None, "link": ""}),
+            ):
+                state = package_state({"soundDir": str(sound_dir), "outputDir": str(sound_dir)})
+            self.assertFalse(state["soundUpdate"])
+            self.assertFalse(state["programUpdate"])
 
 
 if __name__ == "__main__":

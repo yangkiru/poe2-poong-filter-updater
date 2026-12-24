@@ -251,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/package":
             try:
-                payload = package_state()
+                payload = package_state(load_settings())
             except Exception as exc:  # noqa: BLE001
                 self._send_json(500, {"error": f"프로그램 업데이트를 확인하지 못했습니다: {exc}"})
                 return
