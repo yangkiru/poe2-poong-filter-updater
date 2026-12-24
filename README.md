@@ -44,9 +44,9 @@ Path of Exile 2에서 온라인 필터가 바뀌면, 기존 풍필터의 사운�
 - 프로그램을 켜 둔 채로 프로그램 업데이트를 하면, 받은 뒤 프로그램이 다시 시작될 수 있습니다.
 - 필터 버전은 파일 안의 `filterVersion`을 봅니다. `1.0.0c` 같은 게임 버전은 보지 않습니다.
 
-## 원작자
+## 사운드 및 필터 배포
 
-원작자가 사운드나 풍필터를 배포할 때는 GitHub 웹에서 올리면 됩니다. 깃 명령은 필요하지 않습니다. 이 저장소에 쓰기 권한이 있는 GitHub 계정으로 로그인해야 합니다.
+사운드나 풍필터를 배포할 때는 GitHub 웹에서 올리면 됩니다. 깃 명령은 필요하지 않습니다. 이 저장소에 쓰기 권한이 있는 GitHub 계정으로 로그인해야 합니다.
 
 저장소: [https://github.com/yangkiru/poe2-poong-filter-updater](https://github.com/yangkiru/poe2-poong-filter-updater)
 
