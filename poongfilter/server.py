@@ -20,7 +20,7 @@ from .launcher import can_hand_off, start_launcher
 from .release import apply_package_update, package_state, restore_missing_assets
 from .sounds import connect_sound, list_filter_blocks
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
-from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url
+from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url, sync_tracked_online_filters
 
 STATIC_DIR = static_dir()
 MAX_BODY = 64_000
@@ -173,10 +173,18 @@ def set_progress(percent: int, label: str, active: bool = True) -> None:
 def run_update(settings: dict) -> dict:
     copied: list[str] = []
     restore_warning = ""
+    set_progress(1, "온라인 필터를 받는 중")
+    synced = sync_tracked_online_filters(
+        Path(settings["onlineDir"]),
+        progress=lambda percent, label: set_progress(percent, label),
+    )
+    if not synced.get("written") and not synced.get("unchanged"):
+        detail = (synced.get("warnings") or ["온라인 필터를 받지 못했습니다."])[0]
+        raise RuntimeError(detail)
     try:
         restored = restore_missing_assets(
             settings,
-            progress=lambda percent, label: set_progress(percent, label),
+            progress=lambda percent, label: set_progress(20 + int(percent * 0.15), label),
         )
         copied = list(restored.get("sounds") or [])
     except Exception as exc:  # noqa: BLE001
@@ -194,9 +202,9 @@ def run_update(settings: dict) -> dict:
         Path(settings["outputDir"]),
         Path(settings["soundDir"]),
         remove_stale=False,
-        progress=lambda percent, label: set_progress(percent, label),
+        progress=lambda percent, label: set_progress(35 + int(percent * 0.65), label),
     )
-    warnings = list(result.warnings)
+    warnings = list(synced.get("warnings") or []) + list(result.warnings)
     if restore_warning:
         warnings.append(restore_warning)
     return {
@@ -206,6 +214,8 @@ def run_update(settings: dict) -> dict:
         "copied": copied or result.copied,
         "warnings": warnings,
         "planned": result.planned,
+        "onlineWritten": list(synced.get("written") or []),
+        "onlineUnchanged": list(synced.get("unchanged") or []),
     }
 
 

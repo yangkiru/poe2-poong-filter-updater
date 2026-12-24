@@ -9,7 +9,7 @@ from poongfilter.sounds import connect_sound, list_filter_blocks
 from poongfilter.generate import scan, update
 from poongfilter.local import scan_existing_filters
 from poongfilter.online import parse_header, scan_online_filters
-from poongfilter.remote import compare_versions
+from poongfilter.remote import compare_versions, online_filter_bytes, sync_tracked_online_filters
 
 
 ONLINE = """#name: {name}
@@ -176,8 +176,8 @@ class GenerateTests(unittest.TestCase):
         self.assertTrue(stale["poongUpdateNeeded"])
         missing = compare_versions("1.0.3", "", ["1.0.2"])
         self.assertFalse(missing["downloaded"])
-        self.assertFalse(missing["neverSinkUpdateNeeded"])
-        self.assertFalse(missing["poongUpdateNeeded"])
+        self.assertTrue(missing["neverSinkUpdateNeeded"])
+        self.assertTrue(missing["poongUpdateNeeded"])
 
     def test_fubgun_end_files_use_endgame_mapping_not_very_strict(self) -> None:
         write_online(self.online, "vpoRlpHJ", "Endgame Mapping", "4-VERY STRICT")
@@ -352,6 +352,68 @@ class GenerateTests(unittest.TestCase):
         missing_local = compare_versions("1.0.2.2026.356.21", "1.0.2.2026.356.21", [])
         self.assertTrue(missing_local["downloaded"])
         self.assertTrue(missing_local["poongUpdateNeeded"])
+
+    def test_online_filter_file_keeps_page_body_and_game_header(self) -> None:
+        body = (
+            "# VERSION: 1.0.3\r\n"
+            "# TYPE: 5-UBER-STRICT\r\n"
+            "Show\r\n"
+            "\tClass Currency\r\n"
+        )
+        raw = online_filter_bytes(
+            {
+                "filter_name": "NeverSink-5uberstr-PoE2",
+                "filter": body,
+                "version": "1.0.3",
+                "lastValidVersion": "1.0.0c",
+                "realm": "poe2",
+                "type": "Normal",
+                "lastUpdated": "2026-12-17T04:57:28+0000",
+            }
+        )
+        text = raw.decode("utf-8")
+        lines = text.split("\n")
+        self.assertEqual(lines[0], "#Online Item Filter")
+        self.assertEqual(lines[1], "#name:NeverSink-5uberstr-PoE2")
+        self.assertEqual(lines[2], "#version:1.0.0c")
+        self.assertEqual(lines[3], "#realm:poe2")
+        self.assertEqual(lines[6], "#filterVersion:1.0.3")
+        self.assertEqual(lines[8], "#lastUpdate:2026-12-17T04:57:28Z")
+        self.assertTrue(raw.endswith(body.encode("utf-8")))
+        official, strictness, version = parse_header(text)
+        self.assertEqual(official, "NeverSink-5uberstr-PoE2")
+        self.assertEqual(strictness, "5-UBER-STRICT")
+        self.assertEqual(version, "1.0.3")
+
+    def test_sync_writes_tracked_filter_when_local_copy_is_missing(self) -> None:
+        body = "# VERSION: 1.0.9\n# TYPE: 0-SOFT\nShow\n\tClass Currency\n"
+        payload = {
+            "filter_name": "NeverSink-0toosoft-PoE2",
+            "filter": body,
+            "version": "1.0.9",
+            "lastValidVersion": "1.0.0c",
+            "realm": "poe2",
+            "type": "Normal",
+            "lastUpdated": "2026-12-17T04:57:28+0000",
+        }
+
+        def fake_fetch(filter_id: str) -> dict:
+            if filter_id != "LnlDQocB":
+                raise ValueError("skip")
+            return payload
+
+        with patch("poongfilter.remote.fetch_filter_payload", side_effect=fake_fetch):
+            result = sync_tracked_online_filters(self.online)
+        saved = self.online / "LnlDQocB"
+        self.assertEqual(result["written"], ["LnlDQocB"])
+        self.assertTrue(saved.is_file())
+        text = saved.read_text(encoding="utf-8")
+        self.assertIn("#filterVersion:1.0.9", text)
+        self.assertTrue(text.endswith(body))
+        with patch("poongfilter.remote.fetch_filter_payload", side_effect=fake_fetch):
+            again = sync_tracked_online_filters(self.online)
+        self.assertEqual(again["unchanged"], ["LnlDQocB"])
+        self.assertEqual(again["written"], [])
 
 
 if __name__ == "__main__":

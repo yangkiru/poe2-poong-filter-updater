@@ -13,6 +13,7 @@ from .generate import update
 from .launcher import clear_launcher_copy, run_launcher
 from .paths import load_settings, save_settings
 from .release import clear_leftover_exe, restore_missing_assets
+from .remote import sync_tracked_online_filters
 from .server import STATE, serve
 
 
@@ -60,6 +61,12 @@ def main(argv: list[str] | None = None) -> int:
         online = Path(args.online_dir or settings["onlineDir"])
         sound = Path(args.sound_dir or settings["soundDir"])
         output = Path(args.output_dir or settings["outputDir"])
+        synced = sync_tracked_online_filters(online)
+        for warning in synced.get("warnings") or []:
+            print(f"  ! {warning}")
+        if not synced.get("written") and not synced.get("unchanged"):
+            print("온라인 필터를 받지 못했습니다.")
+            return 1
         restore_missing_assets(
             {
                 **settings,

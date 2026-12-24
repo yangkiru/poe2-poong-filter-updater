@@ -28,8 +28,6 @@ const state = {
   browseSounds: false,
   loadAlertShown: false,
   updateChoice: "",
-  refreshAfterFollow: false,
-  confirmRefresh: false,
   packageInfo: null,
   progressTimer: null,
 };
@@ -112,16 +110,14 @@ function renderFollowLinks() {
     const localOnline = info ? (info.localOnlineVersion || "없음") : "확인 중";
     const localPoong = info ? localPoongLabel(info.localPoongVersions) : "확인 중";
     let status = present ? "받아 둠" : "받아 두지 않음";
-    if (present && info && info.error) status = "받아 둠";
-    else if (info && info.error) status = "버전 확인 실패";
-    else if (!present) status = "받아 두지 않음";
+    if (info && info.error) status = present ? "받아 둠" : "버전 확인 실패";
     else if (info && info.neverSinkUpdateNeeded) status = "온라인 필터 업데이트 필요";
     else if (info && info.poongUpdateNeeded) status = "풍필터 업데이트 필요";
     else if (info && info.onlineVersion) status = "최신";
-    const missing = !present;
-    const checkedLatest = !!(present && info && info.onlineVersion && !info.error && !needed);
+    else if (!present) status = "받아 두지 않음";
+    const checkedLatest = !!(info && info.onlineVersion && !info.error && !needed);
     const tone = needed ? "needed" : checkedLatest ? "have" : "";
-    return `<a class="${tone}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" data-missing="${missing ? "1" : "0"}"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
+    return `<a class="${tone}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
   }).join("");
 }
 
@@ -132,47 +128,40 @@ function renderVersionNotice() {
     return;
   }
   const lines = [];
-  const downloaded = versions.filters.filter((item) => item.localOnlineVersion);
   if (versions.filters.some((item) => item.error)) {
     lines.push(`<div class="warn">일부 필터 페이지의 버전을 읽지 못했습니다.</div>`);
   }
-  if (!downloaded.length) {
-    lines.push(`<div class="warn">받은 온라인 필터가 없습니다. 팔로우한 뒤 게임에서 필터를 한 번 적용하세요.</div>`);
-  } else if (versions.neverSinkUpdateNeeded) {
-    lines.push(`<div class="warn">받아 둔 온라인 필터 업데이트가 필요합니다. 게임 안에서 해당 필터를 다시 적용하세요.</div>`);
+  if (versions.neverSinkUpdateNeeded) {
+    lines.push(`<div class="warn">온라인 필터 업데이트가 필요합니다. 풍필터 업데이트를 누르면 페이지에서 받아 적용합니다.</div>`);
   } else if (!versions.filters.some((item) => item.error)) {
-    lines.push(`<div class="card ok">받아 둔 온라인 필터는 페이지 버전과 같습니다.</div>`);
+    lines.push(`<div class="card ok">온라인 필터는 페이지 버전과 같습니다.</div>`);
   }
   if (versions.poongUpdateNeeded) {
-    lines.push(`<div class="warn">풍필터 업데이트가 필요합니다. 온라인 필터를 게임에서 적용한 뒤 풍필터 업데이트를 누르세요.</div>`);
-  } else if (downloaded.length && !versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded) {
-    lines.push(`<div class="card ok">받아 둔 필터의 풍필터도 페이지 버전과 같습니다.</div>`);
+    lines.push(`<div class="warn">풍필터 업데이트가 필요합니다. 풍필터 업데이트를 누르세요.</div>`);
+  } else if (!versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded) {
+    lines.push(`<div class="card ok">풍필터도 페이지 버전과 같습니다.</div>`);
   }
   els.versionNotice.innerHTML = lines.join("");
 }
 
 function loadAlert() {
   const versions = state.versions;
-  const scan = state.scan;
-  if (!scan || !scan.filters.length) {
-    return ["온라인 필터를 받지 않았습니다", "팔로우한 뒤 게임에서 필터를 한 번 적용하고 페이지를 새로고침하세요."];
-  }
   if (!versions) {
     return ["버전을 확인하지 못했습니다", "필터 페이지 버전을 읽지 못했습니다. 잠시 뒤 새로고침하세요."];
   }
   if (versions.filters.some((item) => item.error) && !versions.neverSinkUpdateNeeded && !versions.poongUpdateNeeded) {
-    return ["일부 버전을 확인하지 못했습니다", "필터 페이지를 읽지 못한 항목이 있습니다. 받은 필터 상태는 화면에서 확인하세요."];
+    return ["일부 버전을 확인하지 못했습니다", "필터 페이지를 읽지 못한 항목이 있습니다. 필터 상태는 화면에서 확인하세요."];
   }
   if (versions.neverSinkUpdateNeeded && versions.poongUpdateNeeded) {
-    return ["업데이트가 필요합니다", "온라인 필터를 게임에서 다시 적용한 뒤, 풍필터 업데이트를 누르세요."];
+    return ["업데이트가 필요합니다", "풍필터 업데이트를 누르면 온라인 필터를 받아 적용합니다."];
   }
   if (versions.neverSinkUpdateNeeded) {
-    return ["온라인 필터 업데이트가 필요합니다", "게임 안에서 해당 필터를 다시 적용하세요."];
+    return ["온라인 필터 업데이트가 필요합니다", "풍필터 업데이트를 누르면 페이지에서 최신 온라인 필터를 받습니다."];
   }
   if (versions.poongUpdateNeeded) {
     return ["풍필터 업데이트가 필요합니다", "온라인 필터는 최신입니다. 풍필터 업데이트를 누르세요."];
   }
-  return ["확인했습니다", "받아 둔 온라인 필터와 풍필터는 페이지 버전과 같습니다."];
+  return ["확인했습니다", "온라인 필터와 풍필터는 페이지 버전과 같습니다."];
 }
 
 function packageLines() {
@@ -408,7 +397,7 @@ function renderScan() {
   if (!scan.paths.onlineExists) {
     els.filters.innerHTML = empty("온라인 필터 폴더를 찾지 못했습니다. 경로를 확인하세요.");
   } else if (!scan.filters.length) {
-    els.filters.innerHTML = empty("온라인 필터가 없습니다. 팔로우한 뒤 게임에서 필터를 한 번 적용하고 다시 검사하세요.");
+    els.filters.innerHTML = empty("온라인 필터가 없습니다. 풍필터 업데이트를 누르면 페이지에서 받습니다.");
   } else {
     els.filters.innerHTML = scan.filters.map((item) => {
       const tracked = TRACKED.find(([name, label]) => item.officialName === name || item.strictness === label);
@@ -605,24 +594,6 @@ els.rebaseBtn.addEventListener("click", async () => {
   } catch (error) {
     els.result.innerHTML = `<div class="warn bad">${escapeHtml(error.message)}</div>`;
   }
-});
-
-els.followLinks.addEventListener("click", (event) => {
-  const link = event.target.closest("a");
-  if (!link || link.dataset.missing !== "1") return;
-  state.refreshAfterFollow = true;
-  showDone("필터를 업데이트해야 합니다", "팔로우하고 인게임에서 적용을 해서 필터를 업데이트해야 합니다.");
-});
-
-els.doneDialog.querySelector("form").addEventListener("submit", () => {
-  state.confirmRefresh = state.refreshAfterFollow;
-});
-
-els.doneDialog.addEventListener("close", () => {
-  const shouldRefresh = state.confirmRefresh;
-  state.confirmRefresh = false;
-  state.refreshAfterFollow = false;
-  if (shouldRefresh) refreshFilters(true);
 });
 
 els.refreshBtn.addEventListener("click", () => {

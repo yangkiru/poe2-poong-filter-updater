@@ -180,7 +180,7 @@ def update(
     scanned = scan(online_dir, existing_dirs, sound_dir)
     warnings = list(scanned.warnings) + list(scanned.skipped)
     if not scanned.filters:
-        warnings.append("적용할 온라인 필터가 없습니다. 게임을 한 번 실행해 필터를 받은 뒤 다시 시도하세요.")
+        warnings.append("적용할 온라인 필터가 없습니다. 필터 페이지에서 온라인 필터를 받지 못했습니다.")
     if not scanned.existing and not scanned.planned:
         warnings.append("사운드 링크가 있는 기존 필터가 없어 풍필터를 다시 만들 수 없습니다.")
     if not scanned.planned:
