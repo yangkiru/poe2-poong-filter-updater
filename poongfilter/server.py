@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .custom import apply_custom_filter
 from .generate import scan, update
-from .release import apply_package_update, package_state, restore_missing_assets
+from .release import apply_package_update, package_state, restore_missing_assets, schedule_exe_replace
 from .sounds import connect_sound, list_filter_blocks
 from .paths import default_paths, load_settings, normalize_game_dir, save_settings, static_dir
 from .remote import TRACKED_FILTERS, compare_versions, fetch_page_versions, page_url
@@ -34,6 +34,9 @@ class AppState:
         self.progress = {"active": False, "percent": 0, "label": ""}
         self.httpd: ThreadingHTTPServer | None = None
         self.restart = False
+        self.pending_exe = ""
+        self.host = "127.0.0.1"
+        self.port = 43147
 
 
 STATE = AppState()
@@ -428,12 +431,27 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with STATE.lock:
                 scanned = public_scan(settings)
-                if payload.get("restart"):
-                    STATE.restart = True
+                if payload.get("restart") and payload.get("exe"):
+                    STATE.pending_exe = str(payload["exe"])
+                else:
+                    payload["restart"] = False
             set_progress(100, "프로그램 업데이트를 마쳤습니다", False)
             self._send_json(200, {"package": payload, "scan": scanned, "settings": settings})
-            if payload.get("restart"):
-                threading.Thread(target=_restart_after_reply, daemon=True).start()
+            return
+
+        if parsed.path == "/api/restart":
+            with STATE.lock:
+                pending = STATE.pending_exe
+                host = STATE.host
+                port = STATE.port
+            if not pending or not schedule_exe_replace(Path(pending), host, port):
+                self._send_json(400, {"error": "다시 시작할 업데이터가 없습니다."})
+                return
+            with STATE.lock:
+                STATE.restart = True
+                STATE.pending_exe = ""
+            self._send_json(200, {"restart": True})
+            threading.Thread(target=_restart_after_reply, daemon=True).start()
             return
 
         self._send_json(404, {"error": "없는 주소입니다."})
@@ -536,6 +554,8 @@ def _restart_after_reply() -> None:
 
 def serve(host: str, port: int) -> ThreadingHTTPServer:
     STATE.settings = load_settings()
+    STATE.host = host
+    STATE.port = port
     httpd = ThreadingHTTPServer((host, port), Handler)
     STATE.httpd = httpd
     return httpd

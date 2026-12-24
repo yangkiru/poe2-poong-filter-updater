@@ -11,7 +11,7 @@ from pathlib import Path
 from .demo import write_demo
 from .generate import update
 from .paths import load_settings, save_settings
-from .release import restore_missing_assets
+from .release import clear_leftover_exe, restore_missing_assets
 from .server import STATE, serve
 
 
@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir")
     parser.add_argument("--demo", action="store_true", help="미리보기용 샘플 폴더를 만들고 그 경로를 사용합니다.")
     args = parser.parse_args(argv)
+    clear_leftover_exe()
 
     if args.demo:
         game = write_demo(Path.cwd() / "demo-data")

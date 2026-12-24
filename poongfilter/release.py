@@ -252,7 +252,7 @@ def apply_package_update(settings: dict, progress=None) -> dict:
             target = work / EXE_NAME
             _download(exe_asset, target, progress, 74, 94, "업데이터를 받는 중")
             downloaded_exe = str(_store_exe(target))
-            restart = schedule_exe_replace(Path(downloaded_exe))
+            restart = can_replace_running_exe(Path(downloaded_exe))
         marker = {
             "release": latest,
             "soundsDigest": _digest(sound_asset) if sound_asset else "",
@@ -418,29 +418,92 @@ def _hashes_for(folder: Path, names: list[str]) -> dict[str, str]:
     return hashes
 
 
-def schedule_exe_replace(new_exe: Path) -> bool:
+def can_replace_running_exe(new_exe: Path) -> bool:
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return False
     current = Path(sys.executable).resolve()
-    if not new_exe.is_file() or current == new_exe.resolve():
-        return False
-    script = Path(tempfile.gettempdir()) / "poongfilter-replace.bat"
+    return new_exe.is_file() and current != new_exe.resolve()
+
+
+def replace_script(new_exe: Path, current: Path, host: str, port: int, pids: list[int]) -> str:
+    waits = []
+    for pid in pids:
+        waits.extend(
+            [
+                f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
+                "if not errorlevel 1 goto waitmore",
+            ]
+        )
+    leftover = current.with_name(current.stem + ".new.exe")
     lines = [
         "@echo off",
-        "ping 127.0.0.1 -n 4 > nul",
-        f'copy /y "{new_exe}" "{current}" > nul',
-        f'if errorlevel 1 copy /y "{new_exe}" "{current.with_suffix(".new.exe")}" > nul',
-        f'start "" "{current}"',
+        "setlocal",
+        "set TRIES=0",
+        ":waitproc",
+        *waits,
+        "goto copy",
+        ":waitmore",
+        "set /a TRIES+=1",
+        "if %TRIES% GEQ 90 goto copy",
+        "ping 127.0.0.1 -n 2 >nul",
+        "goto waitproc",
+        ":copy",
+        "set COPYTRIES=0",
+        ":copytry",
+        f'copy /y "{new_exe}" "{current}" >nul',
+        "if not errorlevel 1 goto startnew",
+        "set /a COPYTRIES+=1",
+        "if %COPYTRIES% GEQ 90 goto fail",
+        "ping 127.0.0.1 -n 2 >nul",
+        "goto copytry",
+        ":startnew",
+        f'if exist "{leftover}" del /f /q "{leftover}" >nul',
+        f'start "" "{current}" --no-browser --host {host} --port {port}',
         'del "%~f0"',
+        "exit /b 0",
+        ":fail",
+        'del "%~f0"',
+        "exit /b 1",
         "",
     ]
-    script.write_text("\r\n".join(lines), encoding="utf-8")
+    return "\r\n".join(lines)
+
+
+def schedule_exe_replace(new_exe: Path, host: str = "127.0.0.1", port: int = 43147) -> bool:
+    if not can_replace_running_exe(new_exe):
+        return False
+    current = Path(sys.executable).resolve()
+    pids = [os.getpid()]
+    parent = os.getppid()
+    if parent and parent not in pids:
+        pids.append(parent)
+    if not host or any(char in host for char in ' \t"&|<>'):
+        return False
+    script = Path(tempfile.gettempdir()) / "poongfilter-replace.bat"
+    script.write_text(replace_script(new_exe.resolve(), current, host, int(port), pids), encoding="mbcs")
+    flags = 0
+    for name in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP", "CREATE_NO_WINDOW"):
+        flags |= getattr(subprocess, name, 0)
     subprocess.Popen(  # noqa: S603 - 방금 받은 업데이터로 자기 자신만 교체한다
         ["cmd.exe", "/c", str(script)],
         close_fds=True,
-        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+        creationflags=flags,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     return True
+
+
+def clear_leftover_exe() -> None:
+    if not getattr(sys, "frozen", False):
+        return
+    current = Path(sys.executable).resolve()
+    leftover = current.with_name(current.stem + ".new.exe")
+    try:
+        leftover.unlink(missing_ok=True)
+    except OSError:
+        return
 
 
 def _store_exe(downloaded: Path) -> Path:

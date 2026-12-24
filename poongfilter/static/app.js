@@ -674,14 +674,24 @@ async function runProgramUpdate(includeFilters) {
     if (includeFilters && state.versions && state.versions.poongUpdateNeeded) {
       update = await runFilterUpdate();
     }
+    if (packageResult && packageResult.restart) {
+      setProgress(100, "프로그램을 다시 시작하는 중", true);
+      showDone("프로그램을 다시 시작하는 중", "새 업데이터로 바꾼 뒤 화면을 새로고침합니다.");
+      await api("/api/restart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      await waitForRestart();
+      return;
+    }
     await refreshPackage();
     const parts = [];
     if (packageResult) {
       parts.push(`릴리즈 ${packageResult.release}`);
       if ((packageResult.sounds || []).length) parts.push(`사운드 ${packageResult.sounds.length}개`);
       if ((packageResult.filters || []).length) parts.push(`풍필터 ${packageResult.filters.length}개`);
-      if (packageResult.restart) parts.push("업데이터를 다시 시작합니다");
-      else if (packageResult.exe) parts.push("새 업데이터를 받았습니다");
+      if (packageResult.exe) parts.push("새 업데이터를 받았습니다");
     }
     if (update) {
       const saved = (update.written || []).length + (update.unchanged || []).length;
@@ -697,6 +707,24 @@ async function runProgramUpdate(includeFilters) {
     els.updateBtn.disabled = false;
     renderPackage();
   }
+}
+
+async function waitForRestart() {
+  const started = Date.now();
+  let sawDown = false;
+  while (Date.now() - started < 90000) {
+    try {
+      const response = await fetch("/api/progress", { cache: "no-store" });
+      if (sawDown && response.ok) {
+        window.location.reload();
+        return;
+      }
+    } catch (error) {
+      sawDown = true;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+  }
+  throw new Error("프로그램이 다시 시작되지 않았습니다. 업데이터를 직접 다시 실행해 주세요.");
 }
 
 els.programUpdateBtn.addEventListener("click", () => {
