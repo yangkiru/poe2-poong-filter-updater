@@ -13,7 +13,8 @@ from pathlib import Path
 from .paths import load_settings, settings_path
 from .release import _process_image, apply_package_update
 
-LAUNCHER_NAME = "PoongFilterLauncher.exe"
+LAUNCHER_NAME = "풍필터 업데이터의 업데이터.exe"
+LAUNCHER_TITLE = "풍필터 업데이터의 업데이터"
 
 
 def clean_child_env(source: dict[str, str] | None = None) -> dict[str, str]:
@@ -128,7 +129,7 @@ def start_launcher(host: str, port: int, include_filters: bool) -> Path:
     try:
         shutil.copy2(current, copied)
     except OSError:
-        copied = copied.with_name(f"PoongFilterLauncher-{os.getpid()}.exe")
+        copied = copied.with_name(f"풍필터 업데이터의 업데이터-{os.getpid()}.exe")
         shutil.copy2(current, copied)
     command = [
         str(copied),
@@ -163,13 +164,21 @@ def clear_launcher_copy() -> None:
     if not folder.is_dir():
         return
     current = Path(sys.executable).resolve() if getattr(sys, "frozen", False) else None
-    for path in folder.glob("PoongFilterLauncher*.exe"):
-        if current and path.resolve() == current:
-            continue
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            continue
+    for pattern in ("PoongFilterLauncher*.exe", "풍필터 업데이터의 업데이터*.exe"):
+        for path in folder.glob(pattern):
+            if current and path.resolve() == current:
+                continue
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                continue
+
+
+def set_launcher_title() -> None:
+    if os.name != "nt":
+        return
+    import ctypes
+    ctypes.windll.kernel32.SetConsoleTitleW(LAUNCHER_TITLE)
 
 
 def run_launcher(
@@ -182,7 +191,8 @@ def run_launcher(
     from .server import STATE, run_update, serve, set_progress
 
     program = valid_program_path(target)
-    print("풍필터 런처")
+    set_launcher_title()
+    print(LAUNCHER_TITLE)
     print(f"업데이트할 프로그램: {program}")
     STATE.launcher = True
     httpd = _serve_when_free(serve, host, port)

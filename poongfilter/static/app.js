@@ -27,6 +27,7 @@ const state = {
   browseFiles: false,
   browseSounds: false,
   loadAlertShown: false,
+  updateChoice: "",
   refreshAfterFollow: false,
   confirmRefresh: false,
   packageInfo: null,
@@ -118,7 +119,8 @@ function renderFollowLinks() {
     else if (info && info.poongUpdateNeeded) status = "풍필터 업데이트 필요";
     else if (info && info.onlineVersion) status = "최신";
     const missing = !present;
-    const tone = needed ? "needed" : present ? "have" : "";
+    const checkedLatest = !!(present && info && info.onlineVersion && !info.error && !needed);
+    const tone = needed ? "needed" : checkedLatest ? "have" : "";
     return `<a class="${tone}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" data-missing="${missing ? "1" : "0"}"><strong>${escapeHtml(label)}</strong><span class="status">${escapeHtml(status)}</span><span class="versions">온라인 버전 ${escapeHtml(online)}</span><span class="versions">로컬 온라인 ${escapeHtml(localOnline)}</span><span class="versions">로컬 풍필터 ${escapeHtml(localPoong)}</span></a>`;
   }).join("");
 }
@@ -189,8 +191,10 @@ function packageLines() {
   else if (info && info.hasSounds) lines.push("사운드: 최신입니다.");
   else if (info && !info.error) lines.push("사운드: 최신 릴리즈에 사운드 묶음이 없습니다.");
   if (info && info.filterUpdate) lines.push("배포 풍필터: 새 필터가 있습니다.");
-  const [, filterBody] = loadAlert();
-  lines.push(`풍필터: ${filterBody}`);
+  if (state.versions) {
+    const [, filterBody] = loadAlert();
+    lines.push(`풍필터: ${filterBody}`);
+  }
   return lines.join("\n");
 }
 
@@ -217,13 +221,31 @@ function compareVersions(left, right) {
 }
 
 function showLoadAlert() {
-  if (state.loadAlertShown) return;
+  if (state.loadAlertShown) return false;
   state.loadAlertShown = true;
-  if ((state.packageInfo && state.packageInfo.localAhead) || localVersionAhead() || !packageNeedsUpdate()) return;
+  state.updateChoice = "";
+  if ((state.packageInfo && state.packageInfo.localAhead) || localVersionAhead() || !packageNeedsUpdate()) return false;
   els.updateTitle.textContent = "업데이트가 필요합니다";
   els.updateBody.textContent = packageLines();
   els.updateNow.disabled = false;
   if (!els.updateDialog.open) els.updateDialog.showModal();
+  return true;
+}
+
+function waitForUpdateDialog() {
+  return new Promise((resolve) => {
+    const onClose = () => {
+      els.updateDialog.removeEventListener("close", onClose);
+      resolve(state.updateChoice || "later");
+    };
+    els.updateDialog.addEventListener("close", onClose);
+  });
+}
+
+async function handlePackageUpdateFirst() {
+  if (!showLoadAlert()) return;
+  const choice = await waitForUpdateDialog();
+  if (choice === "update") await runProgramUpdate(true);
 }
 
 function renderPackage() {
@@ -316,7 +338,6 @@ async function refreshVersions(showAlert) {
   renderVersionNotice();
   renderFollowLinks();
   if (state.scan) renderScan();
-  if (showAlert) showLoadAlert();
 }
 
 function renderDates() {
@@ -393,11 +414,13 @@ function renderScan() {
       const tracked = TRACKED.find(([name, label]) => item.officialName === name || item.strictness === label);
       const info = tracked && state.versions ? state.versions.filters.find((entry) => entry.officialName === tracked[0]) : null;
       const needed = info && (info.neverSinkUpdateNeeded || info.poongUpdateNeeded);
+      const checkedLatest = !!(info && info.onlineVersion && !info.error && !needed);
       const status = needed
         ? (info.neverSinkUpdateNeeded ? "온라인 필터 업데이트 필요" : "풍필터 업데이트 필요")
-        : info && info.onlineVersion && !info.error ? "최신" : "받아 둠";
+        : checkedLatest ? "최신" : "받아 둠";
+      const tone = needed ? "needed" : checkedLatest ? "have" : "";
       return `
-      <div class="card ${needed ? "needed" : "have"}">
+      <div class="card ${tone}">
         <strong>${escapeHtml(item.officialName)}</strong>
         <div class="meta">${escapeHtml(status)} · ${escapeHtml(item.strictness)} · ${escapeHtml(item.version || "버전 없음")}</div>
         <div class="meta">업데이트 ${escapeHtml(formatWhen(item.updatedAt))}</div>
@@ -487,7 +510,8 @@ async function load(showAlert) {
     renderResult(data.lastUpdate);
     if (showAlert) state.loadAlertShown = false;
     await refreshPackage();
-    await refreshVersions(showAlert);
+    if (showAlert) await handlePackageUpdateFirst();
+    await refreshVersions(false);
     if (data.lastError) {
       els.result.innerHTML = `<div class="warn">${escapeHtml(data.lastError)}</div>` + els.result.innerHTML;
     }
@@ -748,15 +772,17 @@ els.programUpdateBtn.addEventListener("click", () => {
 });
 
 els.updateNow.addEventListener("click", () => {
+  state.updateChoice = "update";
   els.updateDialog.close();
-  runProgramUpdate(true);
 });
 
 els.updateLater.addEventListener("click", () => {
+  state.updateChoice = "later";
   els.updateDialog.close();
 });
 
 els.updateCancel.addEventListener("click", () => {
+  state.updateChoice = "later";
   els.updateDialog.close();
 });
 
