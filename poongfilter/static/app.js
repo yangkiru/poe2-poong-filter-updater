@@ -714,22 +714,29 @@ async function runProgramUpdate(includeFilters) {
 
 async function waitForRestart() {
   const started = Date.now();
-  let handedOff = false;
+  let sawHandoff = false;
   while (Date.now() - started < 300000) {
     try {
-      const response = await fetch("/api/session", { cache: "no-store" });
-      if (response.ok) {
-        const data = await response.json();
-        if (data.mode === "launcher") handedOff = true;
-        else if (handedOff && data.mode === "app") {
+      const session = await fetch("/api/session", { cache: "no-store" });
+      if (session.ok) {
+        const data = await session.json();
+        if (data.mode === "launcher") {
+          sawHandoff = true;
+          els.progressLabel.textContent = "런처가 업데이트를 진행하는 중";
+        } else if (sawHandoff && data.mode === "app") {
           window.location.reload();
           return;
         }
-      } else {
-        handedOff = true;
+      } else if (sawHandoff && session.status === 404) {
+        // 다시 켜진 프로그램이 이전 릴리즈이면 /api/session이 없을 수 있다.
+        const progress = await fetch("/api/progress", { cache: "no-store" });
+        if (progress.ok) {
+          window.location.reload();
+          return;
+        }
       }
     } catch (error) {
-      handedOff = true;
+      sawHandoff = true;
     }
     await new Promise((resolve) => window.setTimeout(resolve, 400));
   }
