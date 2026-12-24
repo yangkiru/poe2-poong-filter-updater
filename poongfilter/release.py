@@ -426,47 +426,64 @@ def can_replace_running_exe(new_exe: Path) -> bool:
 
 
 def replace_script(new_exe: Path, current: Path, host: str, port: int, pids: list[int]) -> str:
-    waits = []
-    for pid in pids:
-        waits.extend(
-            [
-                f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
-                "if not errorlevel 1 goto waitmore",
-            ]
-        )
     leftover = current.with_name(current.stem + ".new.exe")
-    lines = [
-        "@echo off",
-        "setlocal",
-        "set TRIES=0",
-        ":waitproc",
-        *waits,
-        "goto copy",
-        ":waitmore",
-        "set /a TRIES+=1",
-        "if %TRIES% GEQ 90 goto copy",
-        "ping 127.0.0.1 -n 2 >nul",
-        "goto waitproc",
-        ":copy",
-        "set COPYTRIES=0",
-        ":copytry",
-        f'copy /y "{new_exe}" "{current}" >nul',
-        "if not errorlevel 1 goto startnew",
-        "set /a COPYTRIES+=1",
-        "if %COPYTRIES% GEQ 90 goto fail",
-        "ping 127.0.0.1 -n 2 >nul",
-        "goto copytry",
-        ":startnew",
-        f'if exist "{leftover}" del /f /q "{leftover}" >nul',
-        f'start "" "{current}" --no-browser --host {host} --port {port}',
-        'del "%~f0"',
-        "exit /b 0",
-        ":fail",
-        'del "%~f0"',
-        "exit /b 1",
-        "",
-    ]
-    return "\r\n".join(lines)
+    pid_list = ", ".join(str(pid) for pid in pids)
+    return "\r\n".join(
+        [
+            "$ErrorActionPreference = 'Stop'",
+            f"$waitIds = @({pid_list})",
+            f"$source = '{_ps_literal(new_exe)}'",
+            f"$target = '{_ps_literal(current)}'",
+            f"$leftover = '{_ps_literal(leftover)}'",
+            "$deadline = (Get-Date).AddSeconds(90)",
+            "foreach ($waitId in $waitIds) {",
+            "  while ((Get-Date) -lt $deadline) {",
+            "    $proc = Get-Process -Id $waitId -ErrorAction SilentlyContinue",
+            "    if (-not $proc) { break }",
+            "    if ($proc.ProcessName -ne 'PoongFilterUpdater') { break }",
+            "    Start-Sleep -Milliseconds 400",
+            "  }",
+            "}",
+            "$copied = $false",
+            "for ($i = 0; $i -lt 90; $i++) {",
+            "  try {",
+            "    Copy-Item -LiteralPath $source -Destination $target -Force",
+            "    $copied = $true",
+            "    break",
+            "  } catch {",
+            "    Start-Sleep -Milliseconds 400",
+            "  }",
+            "}",
+            "if (-not $copied) { exit 1 }",
+            "if (Test-Path -LiteralPath $leftover) { Remove-Item -LiteralPath $leftover -Force -ErrorAction SilentlyContinue }",
+            f"Start-Process -FilePath $target -ArgumentList '--no-browser','--host','{_ps_literal(host)}','--port','{int(port)}'",
+            "Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+            "",
+        ]
+    )
+
+
+def _ps_literal(value: Path | str) -> str:
+    return str(value).replace("'", "''")
+
+
+def _process_image(pid: int) -> str:
+    if os.name != "nt" or pid <= 0:
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return ""
+    try:
+        size = wintypes.DWORD(32768)
+        buf = ctypes.create_unicode_buffer(size.value)
+        if not ctypes.windll.kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return ""
+        return buf.value
+    finally:
+        ctypes.windll.kernel32.CloseHandle(handle)
 
 
 def schedule_exe_replace(new_exe: Path, host: str = "127.0.0.1", port: int = 43147) -> bool:
@@ -475,17 +492,24 @@ def schedule_exe_replace(new_exe: Path, host: str = "127.0.0.1", port: int = 431
     current = Path(sys.executable).resolve()
     pids = [os.getpid()]
     parent = os.getppid()
-    if parent and parent not in pids:
+    if parent and parent not in pids and Path(_process_image(parent)).resolve() == current:
         pids.append(parent)
     if not host or any(char in host for char in ' \t"&|<>'):
         return False
-    script = Path(tempfile.gettempdir()) / "poongfilter-replace.bat"
-    script.write_text(replace_script(new_exe.resolve(), current, host, int(port), pids), encoding="mbcs")
-    flags = 0
-    for name in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP", "CREATE_NO_WINDOW"):
-        flags |= getattr(subprocess, name, 0)
+    script = Path(tempfile.gettempdir()) / "poongfilter-replace.ps1"
+    script.write_text(replace_script(new_exe.resolve(), current, host, int(port), pids), encoding="utf-8-sig")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(  # noqa: S603 - 방금 받은 업데이터로 자기 자신만 교체한다
-        ["cmd.exe", "/c", str(script)],
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+            str(script),
+        ],
         close_fds=True,
         creationflags=flags,
         stdin=subprocess.DEVNULL,

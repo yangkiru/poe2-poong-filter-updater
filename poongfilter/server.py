@@ -546,16 +546,25 @@ def _roots() -> list[str]:
 def _restart_after_reply() -> None:
     import time
 
-    time.sleep(1.2)
+    time.sleep(1.0)
     httpd = STATE.httpd
     if httpd is not None:
-        httpd.shutdown()
+        try:
+            httpd.shutdown()
+        except Exception:
+            pass
+    time.sleep(0.4)
+    os._exit(0)
+
+
+class UpdaterServer(ThreadingHTTPServer):
+    daemon_threads = True
 
 
 def serve(host: str, port: int) -> ThreadingHTTPServer:
     STATE.settings = load_settings()
     STATE.host = host
     STATE.port = port
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd = UpdaterServer((host, port), Handler)
     STATE.httpd = httpd
     return httpd
