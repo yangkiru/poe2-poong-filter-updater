@@ -68,7 +68,10 @@ def main(argv: list[str] | None = None) -> int:
 
     httpd = serve(args.host, args.port)
     url = f"http://{args.host}:{args.port}/"
-    print(f"풍필터 업데이터: {url}")
+    try:
+        print(f"풍필터 업데이터: {url}")
+    except OSError:
+        pass
     if not args.no_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:

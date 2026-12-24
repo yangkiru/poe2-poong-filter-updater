@@ -451,6 +451,10 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.restart = True
                 STATE.pending_exe = ""
             self._send_json(200, {"restart": True})
+            try:
+                self.wfile.flush()
+            except OSError:
+                pass
             threading.Thread(target=_restart_after_reply, daemon=True).start()
             return
 
@@ -546,14 +550,14 @@ def _roots() -> list[str]:
 def _restart_after_reply() -> None:
     import time
 
-    time.sleep(1.0)
+    time.sleep(1.5)
     httpd = STATE.httpd
     if httpd is not None:
         try:
             httpd.shutdown()
         except Exception:
             pass
-    time.sleep(0.4)
+    time.sleep(0.6)
     os._exit(0)
 
 

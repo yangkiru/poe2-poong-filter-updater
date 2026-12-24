@@ -279,7 +279,7 @@ function startProgress() {
       const data = await api("/api/progress");
       setProgress(data.percent, data.label, data.active || data.percent < 100);
     } catch (error) {
-      els.progressLabel.textContent = error.message;
+      els.progressLabel.textContent = "프로그램을 다시 시작하는 중";
     }
   }, 250);
 }
@@ -675,13 +675,18 @@ async function runProgramUpdate(includeFilters) {
       update = await runFilterUpdate();
     }
     if (packageResult && packageResult.restart) {
+      stopProgress(false);
       setProgress(100, "프로그램을 다시 시작하는 중", true);
       showDone("프로그램을 다시 시작하는 중", "새 업데이터로 바꾼 뒤 화면을 새로고침합니다.");
-      await api("/api/restart", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
+      try {
+        await api("/api/restart", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+      } catch (error) {
+        // 다시 시작하는 동안 연결이 끊기면 서버가 돌아올 때까지 기다린다.
+      }
       await waitForRestart();
       return;
     }
